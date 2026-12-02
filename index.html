@@ -84,9 +84,29 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .mf{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
 .mf .st{flex:1;font-size:14px;color:var(--sub)}
 .st.ok{color:var(--ok)}.st.bad{color:var(--red);font-weight:700}
-.types{display:flex;gap:6px}
-.types button{flex:1}
-.types button.on{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:700}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pick button{min-height:40px;padding:6px 14px;border-radius:20px;font-size:15px;background:#f5f7fb}
+.pick button.on{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:700}
+.pick button.add{border-style:dashed;color:var(--pri-d);background:#fff}
+.qsr{display:block;width:100%;text-align:left;margin-top:6px;background:#f3f7ff;border-color:#cdd9f5}
+.dtop{display:flex;align-items:center;gap:4px;min-width:0}
+.hol{font-size:12px;color:var(--sun);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell.holi{background:#fff8f8}
+.yg .sun{color:var(--sun)}.yg .sat{color:var(--sat)}
+.yg .h3.sun,.yg .h3.sat{color:#fff}
+.dept{display:flex;align-items:center;gap:8px;margin-top:12px;padding:6px 10px;background:#f1f4fa;border-radius:8px}
+.dept .sp{flex:1}
+.lnk{font-size:14px;text-decoration:none;border:1px solid #cdd9f5;border-radius:8px;padding:6px 10px;background:#f3f7ff;color:var(--pri-d)}
+details.pg{background:#fff;border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:0 12px}
+details.pg summary{cursor:pointer;padding:12px 0;font-size:17px;list-style-position:inside}
+details.pg .cnt{background:var(--pri);color:#fff;border-radius:12px;padding:1px 9px;font-size:13px;margin:0 4px}
+.hh{margin:18px 0 4px;font-size:20px}
+.hd2{margin:12px 0 2px;color:var(--pri-d);font-size:17px}
+.hi{border-top:1px dashed var(--line);padding:10px 2px;cursor:pointer}
+.hi:hover{background:#f6f9ff}
+.hi .hd{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.hi .who2{color:#fff;border-radius:6px;padding:1px 8px;font-size:13px}
+.hi .hc{white-space:pre-wrap;margin-top:4px;line-height:1.5}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .links{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .links a,.links button{font-size:14px;text-decoration:none;border:1px solid #cdd9f5;background:#f3f7ff;color:var(--pri-d);border-radius:8px;padding:6px 10px;min-height:auto}
@@ -119,6 +139,7 @@ table.u td,table.u th{padding:10px;border-bottom:1px solid var(--line);text-alig
   main{padding:10px 6px}
   .cell{min-height:74px;padding:3px 2px}
   .chip{font-size:11px;padding:1px 3px;border-radius:4px}
+  .hol{font-size:10px}
   .ctrl .ttl{font-size:19px;min-width:0}
   .seg{margin-left:0}
   .ov{padding:0}
@@ -138,12 +159,25 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 /* ===== 영업일지 공통 로직 (서버와 체험모드가 같이 사용) ===== */
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
-  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['type','구분'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','내용'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제']] },
+  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','제품'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','내용'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
-  professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] }
+  professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
+  products: { sheet: '제품', cols: [['name','제품'],['createdBy','등록자'],['created','등록일시']] },
+  holidays: { sheet: '공휴일추가', cols: [['date','날짜'],['name','이름']] }
 };
 
-function makeCore(store, env) {
+function makeCore(rawStore, env) {
+  /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
+  var memo = {};
+  var store = {
+    all: function (t) {
+      if (!memo[t]) memo[t] = rawStore.all(t);
+      return memo[t].map(function (o) { var x = {}; for (var k in o) x[k] = o[k]; return x; });
+    },
+    add: function (t, o) { delete memo[t]; rawStore.add(t, o); },
+    put: function (t, r, p) { delete memo[t]; rawStore.put(t, r, p); },
+    del: function (t, r) { delete memo[t]; rawStore.del(t, r); }
+  };
   function err(msg, code) { var e = new Error(msg); e.code = code || ''; return e; }
   function clean(v) { return String(v == null ? '' : v).trim(); }
   function hashPw(pw, salt) { return env.sha256(salt + '::' + pw); }
@@ -156,8 +190,15 @@ function makeCore(store, env) {
   function checkPw(pw) { if (String(pw || '').length < 4) throw err('비밀번호는 4자리 이상으로 해주세요'); }
   function parsePhotos(s) { try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function toRecord(r) {
-    return { id: r.id, date: r.date, type: r.type, author: r.author, hospital: r.hospital, dept: r.dept,
+    return { id: r.id, date: r.date, products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, content: r.content, photos: parsePhotos(r.photos), created: r.created, updated: r.updated };
+  }
+  function splitList(s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+  function joinList(a) {
+    if (!Array.isArray(a)) a = splitList(a);
+    var seen = {}, out = [];
+    a.forEach(function (x) { x = clean(x); if (x && !seen[x]) { seen[x] = 1; out.push(x.replace(/,/g, ' ')); } });
+    return out.join(', ');
   }
   function strip(o) { var x = {}; for (var k in o) if (k !== '_row' && k !== 'hash' && k !== 'salt') x[k] = o[k]; return x; }
   function canEdit(rec, me) { if (rec.author !== me.id && me.role !== 'master') throw err('본인이 쓴 기록만 수정할 수 있습니다'); }
@@ -181,21 +222,30 @@ function makeCore(store, env) {
   }
 
   function autoRegister(d, me) {
-    if (!d.hospital) return;
-    if (!findHospital(d.hospital)) store.add('hospitals', { name: d.hospital, site: '', timetable: '', memo: '', updatedBy: me.id, updated: env.now() });
-    if (!d.professor) return;
+    var changed = false;
+    splitList(d.products).forEach(function (pn) {
+      if (!find('products', function (x) { return x.name === pn; })) { store.add('products', { name: pn, createdBy: me.id, created: env.now() }); changed = true; }
+    });
+    if (!d.hospital) return changed;
+    if (!findHospital(d.hospital)) { store.add('hospitals', { name: d.hospital, site: '', timetable: '', memo: '', updatedBy: me.id, updated: env.now() }); changed = true; }
+    if (!d.professor) return changed;
     var p = findProf(d.hospital, d.professor);
-    if (!p) store.add('professors', { id: env.uuid(), hospital: d.hospital, dept: d.dept, name: d.professor, link: '', memo: '', updatedBy: me.id, updated: env.now() });
-    else if (!p.dept && d.dept) store.put('professors', p._row, { dept: d.dept });
+    if (!p) { store.add('professors', { id: env.uuid(), hospital: d.hospital, dept: d.dept, name: d.professor, link: '', memo: '', updatedBy: me.id, updated: env.now() }); changed = true; }
+    else if (!p.dept && d.dept) { store.put('professors', p._row, { dept: d.dept }); changed = true; }
+    return changed;
   }
 
   var H = {};
   H.login = function (b) {
     var u = findUser(clean(b.id));
     if (!u || !isActive(u) || hashPw(String(b.pw || ''), u.salt) !== u.hash) throw err('이름 또는 비밀번호가 맞지 않습니다');
-    return { token: makeToken(u.id), user: { id: u.id, role: u.role } };
+    var me = { id: u.id, role: u.role }, out = { token: makeToken(u.id), user: me };
+    if (b.from) { out.master = H.masterData(); out.records = H.listRecords(b); }
+    return out;
   };
   H.me = function (b, me) { return { user: me }; };
+  /* 첫 화면에 필요한 것을 한 번에 */
+  H.boot = function (b, me) { return { user: me, master: H.masterData(), records: H.listRecords(b) }; };
   H.changePassword = function (b, me) {
     var u = findUser(me.id);
     if (hashPw(String(b.oldPw || ''), u.salt) !== u.hash) throw err('현재 비밀번호가 맞지 않습니다');
@@ -211,7 +261,7 @@ function makeCore(store, env) {
   };
   H.saveRecord = function (b, me) {
     var r = b.record || {};
-    var d = { date: clean(r.date), type: clean(r.type) || '방문', hospital: clean(r.hospital), dept: clean(r.dept),
+    var d = { date: clean(r.date), products: joinList(r.products), hospital: clean(r.hospital), dept: clean(r.dept),
       professor: clean(r.professor), content: String(r.content == null ? '' : r.content), updated: env.now() };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) throw err('날짜가 올바르지 않습니다');
     var id = clean(r.id);
@@ -225,8 +275,10 @@ function makeCore(store, env) {
       d.id = id; d.author = me.id; d.photos = '[]'; d.created = d.updated; d.deleted = '';
       store.add('records', d);
     }
-    autoRegister(d, me);
-    return toRecord(findRecord(id));
+    var mc = autoRegister(d, me);
+    var out = toRecord(findRecord(id));
+    if (mc) out.master = H.masterData();
+    return out;
   };
   H.deleteRecord = function (b, me) {
     var cur = findRecord(clean(b.id));
@@ -260,7 +312,9 @@ function makeCore(store, env) {
     return {
       hospitals: store.all('hospitals').map(strip).sort(byName),
       professors: store.all('professors').map(strip).sort(byName),
-      users: store.all('users').filter(isActive).map(function (u) { return u.id; })
+      users: store.all('users').filter(isActive).map(function (u) { return u.id; }),
+      products: store.all('products').map(function (x) { return x.name; }),
+      holidays: store.all('holidays').map(function (x) { return { date: x.date, name: x.name }; })
     };
   };
   H.saveHospital = function (b, me) {
@@ -302,10 +356,32 @@ function makeCore(store, env) {
     return true;
   };
   H.history = function (b) {
-    var h = clean(b.hospital), p = clean(b.professor), a = clean(b.author);
+    var h = clean(b.hospital), dp = clean(b.dept), p = clean(b.professor), a = clean(b.author);
     return store.all('records').filter(function (r) {
-      return r.deleted !== 'Y' && (!h || r.hospital === h) && (!p || r.professor === p) && (!a || r.author === a);
-    }).map(toRecord).sort(function (x, y) { return x.date < y.date ? 1 : x.date > y.date ? -1 : (x.created < y.created ? 1 : -1); });
+      return r.deleted !== 'Y' && (!h || r.hospital === h) && (!dp || r.dept === dp) && (!p || r.professor === p) && (!a || r.author === a);
+    }).map(toRecord).sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : (x.created < y.created ? -1 : 1); });
+  };
+  H.addProduct = function (b, me) {
+    var n = clean(b.name).replace(/,/g, ' ');
+    if (!n) throw err('제품명을 입력해주세요');
+    if (!find('products', function (x) { return x.name === n; })) store.add('products', { name: n, createdBy: me.id, created: env.now() });
+    return H.masterData();
+  };
+  H.deleteProduct = function (b) {
+    var cur = find('products', function (x) { return x.name === b.name; });
+    if (cur) store.del('products', cur._row);
+    return H.masterData();
+  };
+  H.addHoliday = function (b) {
+    var dt = clean(b.date), n = clean(b.name);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !n) throw err('날짜와 이름을 입력해주세요');
+    store.add('holidays', { date: dt, name: n });
+    return H.masterData();
+  };
+  H.deleteHoliday = function (b) {
+    var cur = find('holidays', function (x) { return x.date === b.date && x.name === b.name; });
+    if (cur) store.del('holidays', cur._row);
+    return H.masterData();
   };
 
   H.listUsers = function () { return store.all('users').map(strip); };
@@ -337,10 +413,13 @@ function makeCore(store, env) {
 
   var PUBLIC = { login: 1 };
   var WRITE = { changePassword: 1, saveRecord: 1, deleteRecord: 1, uploadPhoto: 1, deletePhoto: 1, saveHospital: 1,
-    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, addUser: 1, resetPassword: 1, setActive: 1 };
-  var MASTER = { deleteHospital: 1, deleteProfessor: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1 };
+    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, addUser: 1, resetPassword: 1, setActive: 1,
+    addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1 };
+  var MASTER = { deleteHospital: 1, deleteProfessor: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1,
+    deleteProduct: 1, addHoliday: 1, deleteHoliday: 1 };
 
   function handle(b) {
+    memo = {};
     try {
       var a = b && b.action;
       if (!a || !Object.prototype.hasOwnProperty.call(H, a)) throw err('알 수 없는 요청입니다');
@@ -368,7 +447,8 @@ const Demo = (() => {
   const KEY = 'yj_demo_v1';
   let db, photos = {};
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
-  if (!db) db = { users: [], records: [], hospitals: [], professors: [] };
+  if (!db) db = {};
+  Object.keys(TABLES).forEach(k => { if (!db[k]) db[k] = []; });
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   const h = s => { let a = 0x811c9dc5, b = 0x1234567; for (let i = 0; i < s.length; i++) { a = Math.imul(a ^ s.charCodeAt(i), 16777619); b = Math.imul(b ^ s.charCodeAt(i), 2246822519); } return (a >>> 0).toString(16) + (b >>> 0).toString(16); };
   const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_');
@@ -396,7 +476,7 @@ const Demo = (() => {
     core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', site: 'https://www.example.com', timetable: 'https://www.example.com', memo: '본관 3층 외래' } });
     core.handle({ action: 'saveProfessor', token: t, professor: { hospital: '예시대학병원', dept: '비뇨의학과', name: '홍길동', link: 'https://www.example.com', memo: '화·목 오전 진료' } });
     const d = new Date(), ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    core.handle({ action: 'saveRecord', token: t, record: { date: ymd, type: '방문', hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', content: '체험용 예시 기록입니다.\n신제품 샘플 전달, 다음 주 재방문 약속.' } });
+    core.handle({ action: 'saveRecord', token: t, record: { date: ymd, products: ['샘플제품'], hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', content: '체험용 예시 기록입니다.\n신제품 샘플 전달, 다음 주 재방문 약속.' } });
   }
   return {
     handle: body => core.handle(body),
@@ -406,7 +486,7 @@ const Demo = (() => {
 </script>
 <script>
 /* ===== 화면 ===== */
-const S = { token: null, user: null, tab: 'cal', view: 'month', cur: new Date(), recs: [], master: { hospitals: [], professors: [], users: [] } };
+const S = { token: null, user: null, tab: 'cal', view: 'month', cur: new Date(), recs: [], master: { hospitals: [], professors: [], users: [], products: [], holidays: [] } };
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -475,19 +555,21 @@ function renderLogin() {
     ev.preventDefault();
     const btn = $('button', box); btn.disabled = true; btn.textContent = '확인 중…';
     try {
-      const d = await api('login', { id: $('#lid', box).value, pw: $('#lpw', box).value });
+      const [s, e] = rangeOf();
+      const d = await api('login', { id: $('#lid', box).value, pw: $('#lpw', box).value, from: ymd(s), to: ymd(e) });
       S.token = d.token; S.user = d.user;
       try { localStorage.setItem('yj_token', d.token); localStorage.setItem('yj_last', d.user.id); } catch (e) {}
-      await startMain();
+      applyBoot(d, rangeKey(s, e)); renderShell();
     } catch (e) { $('#lmsg', box).textContent = e.message; btn.disabled = false; btn.textContent = '로그인'; }
   };
   app.append(box);
   ($('#lid', box).value ? $('#lpw', box) : $('#lid', box)).focus();
 }
-function logout() { S.token = null; S.user = null; S.tab = 'cal'; S.view = 'month'; S.cur = new Date(); S.histQ = null; S.recs = []; try { localStorage.removeItem('yj_token'); } catch (e) {} document.querySelectorAll('.ov').forEach(o => o.remove()); renderLogin(); }
+function logout() { S.token = null; S.user = null; S.tab = 'cal'; S.view = 'month'; S.cur = new Date(); S.histQ = null; S.recs = []; S.cache = {}; S.fresh = {}; try { localStorage.removeItem('yj_token'); localStorage.removeItem('yj_boot'); } catch (e) {} document.querySelectorAll('.ov').forEach(o => o.remove()); renderLogin(); }
 
 /* ---------- 메인 ---------- */
-async function loadMaster() { try { S.master = await api('masterData'); } catch (e) {} }
+function setMaster(m) { S.master = Object.assign({ hospitals: [], professors: [], users: [], products: [], holidays: [] }, m || {}); }
+async function loadMaster() { try { setMaster(await api('masterData')); } catch (e) {} }
 async function startMain() { await loadMaster(); renderShell(); }
 function renderShell() {
   const app = $('#app'); app.innerHTML = '';
@@ -537,6 +619,27 @@ function move(n) {
 }
 const byDate = () => { const m = {}; S.recs.forEach(r => (m[r.date] = m[r.date] || []).push(r)); Object.values(m).forEach(a => a.sort((x, y) => (x.created < y.created ? -1 : 1))); return m; };
 let calSeq = 0;
+S.cache = {}; S.fresh = {};
+const rangeKey = (s, e) => ymd(s) + '_' + ymd(e);
+const calView = () => S.view === 'month' ? monthView() : S.view === 'week' ? weekView() : yearView();
+function saveBootCache() {
+  try { const [s, e] = rangeOf(); localStorage.setItem('yj_boot', JSON.stringify({ user: S.user, master: S.master, key: rangeKey(s, e), records: S.recs })); } catch (e) {}
+}
+/* 서버를 기다리지 않고 지금 가진 내용으로 바로 다시 그리기 */
+function redrawCal() {
+  const box = $('#calbox'); if (!box) return;
+  const [s, e] = rangeOf(); S.cache[rangeKey(s, e)] = S.recs;
+  box.innerHTML = ''; box.append(calView()); saveBootCache();
+}
+/* 앞뒤 달은 미리 받아두기 → ◀ ▶ 누를 때 바로 뜸 */
+function prefetch() {
+  if (S.view !== 'month') return;
+  [-1, 1].forEach(n => {
+    const f = new Date(S.cur.getFullYear(), S.cur.getMonth() + n, 1), s = addD(f, -f.getDay()), e = addD(s, 41), k = rangeKey(s, e);
+    if (S.cache[k] && Date.now() - (S.fresh[k] || 0) < 60000) return;
+    api('listRecords', { from: ymd(s), to: ymd(e) }).then(r => { S.cache[k] = r; S.fresh[k] = Date.now(); }).catch(() => {});
+  });
+}
 async function renderCal() {
   const main = $('#main'); if (!main) return;
   main.innerHTML = '';
@@ -547,21 +650,37 @@ async function renderCal() {
   ctrl.querySelectorAll('.seg button').forEach(b => { if (b.dataset.v === S.view) b.classList.add('on'); b.onclick = () => { S.view = b.dataset.v; renderCal(); }; });
   main.append(ctrl);
   if (S.master.users.length) { const lg = h('<div class="legend"></div>'); S.master.users.forEach(u => { const s = h('<span></span>'); s.textContent = u; s.style.background = colorOf(u); lg.append(s); }); main.append(lg); }
-  const box = h('<div><div class="empty">불러오는 중…</div></div>'); main.append(box);
-  const seq = ++calSeq; const [s, e] = rangeOf();
-  try { const recs = await api('listRecords', { from: ymd(s), to: ymd(e) }); if (seq !== calSeq) return; S.recs = recs; }
-  catch (err) { if (seq === calSeq) box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
-  box.innerHTML = '';
-  box.append(S.view === 'month' ? monthView() : S.view === 'week' ? weekView() : yearView());
+  const box = h('<div id="calbox"></div>'); main.append(box);
+  const seq = ++calSeq, [s, e] = rangeOf(), k = rangeKey(s, e);
+  const draw = () => { box.innerHTML = ''; box.append(calView()); };
+  if (S.cache[k]) { S.recs = S.cache[k]; draw(); }
+  else { S.recs = []; draw(); box.prepend(h('<div class="muted" id="ld" style="text-align:center;padding:4px">⏳ 불러오는 중…</div>')); }
+  if (S.cache[k] && Date.now() - (S.fresh[k] || 0) < 15000) { prefetch(); return; }
+  try {
+    const recs = await api('listRecords', { from: ymd(s), to: ymd(e) });
+    if (seq !== calSeq) return;
+    const changed = JSON.stringify(recs) !== JSON.stringify(S.cache[k]);
+    S.cache[k] = recs; S.fresh[k] = Date.now(); S.recs = recs;
+    if (changed || $('#ld', box)) draw();
+    saveBootCache(); prefetch();
+  } catch (err) { if (seq === calSeq && !S.cache[k]) box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
-function chipText(r) { return `${r.author} ${r.hospital || r.content.split('\n')[0] || r.type}`; }
+/* 공휴일 (2025~2027 법정·대체공휴일 내장, 그 외는 관리 탭에서 추가) */
+const HOLI = {};
+'2025|01-01 신정|01-27 임시공휴일|01-28 설날 연휴|01-29 설날|01-30 설날 연휴|03-01 삼일절|03-03 대체공휴일|05-05 어린이날·부처님오신날|05-06 대체공휴일|06-03 대통령선거|06-06 현충일|08-15 광복절|10-03 개천절|10-05 추석 연휴|10-06 추석|10-07 추석 연휴|10-08 대체공휴일|10-09 한글날|12-25 성탄절'.split('|').slice(1).forEach(x => { HOLI['2025-' + x.slice(0, 5)] = x.slice(6); });
+'2026|01-01 신정|02-16 설날 연휴|02-17 설날|02-18 설날 연휴|03-01 삼일절|03-02 대체공휴일|05-01 노동절|05-05 어린이날|05-24 부처님오신날|05-25 대체공휴일|06-03 지방선거|06-06 현충일|07-17 제헌절|08-15 광복절|08-17 대체공휴일|09-24 추석 연휴|09-25 추석|09-26 추석 연휴|10-03 개천절|10-05 대체공휴일|10-09 한글날|12-25 성탄절'.split('|').slice(1).forEach(x => { HOLI['2026-' + x.slice(0, 5)] = x.slice(6); });
+'2027|01-01 신정|02-06 설날 연휴|02-07 설날|02-08 설날 연휴|02-09 대체공휴일|03-01 삼일절|05-01 노동절|05-03 대체공휴일|05-05 어린이날|05-13 부처님오신날|06-06 현충일|07-17 제헌절|07-19 대체공휴일|08-15 광복절|08-16 대체공휴일|09-14 추석 연휴|09-15 추석|09-16 추석 연휴|10-03 개천절|10-04 대체공휴일|10-09 한글날|10-11 대체공휴일|12-25 성탄절|12-27 대체공휴일'.split('|').slice(1).forEach(x => { HOLI['2027-' + x.slice(0, 5)] = x.slice(6); });
+const holidayOf = k => { const c = (S.master.holidays || []).filter(x => x.date === k).map(x => x.name); return [...new Set([HOLI[k], ...c].filter(Boolean))].join('·'); };
+const dayCls = (d, k) => (d.getDay() === 0 || holidayOf(k)) ? 'sun' : d.getDay() === 6 ? 'sat' : '';
+function chipText(r) { return `${r.author} ${r.hospital || r.content.split('\n')[0] || (r.products || [])[0] || ''}`; }
 function monthView() {
   const g = h('<div class="month"></div>'), m = byDate(), [s] = rangeOf(), today = ymd(new Date()), mon = S.cur.getMonth();
   DOW.forEach((d, i) => g.append(h(`<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`)));
   const narrow = innerWidth < 640, max = narrow ? 2 : 3;
   for (let i = 0; i < 42; i++) {
     const d = addD(s, i), k = ymd(d), list = m[k] || [];
-    const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === today ? ' today' : ''}"><span class="dn ${d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : ''}">${d.getDate()}</span></div>`);
+    const hol = holidayOf(k);
+    const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === today ? ' today' : ''}${hol ? ' holi' : ''}"><div class="dtop"><span class="dn ${dayCls(d, k)}">${d.getDate()}</span>${hol ? `<span class="hol">${esc(hol)}</span>` : ''}</div></div>`);
     list.slice(0, max).forEach(r => { const ch = h('<div class="chip"></div>'); ch.textContent = narrow ? (r.hospital || r.author) : chipText(r); ch.style.background = colorOf(r.author); c.append(ch); });
     if (list.length > max) c.append(h(`<div class="more">+${list.length - max}건 더</div>`));
     c.onclick = () => openDay(k);
@@ -572,7 +691,7 @@ function monthView() {
 function recCard(r, showDate) {
   const c = h(`<div class="rc"><div class="l1"></div><div class="l2"></div></div>`);
   c.style.borderLeftColor = colorOf(r.author);
-  $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}<span class="tag">${esc(r.type)}</span>${esc(r.author)} · ${esc([r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ') || '(병원 미입력)')}${r.photos.length ? ' 📷' + r.photos.length : ''}`;
+  $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${esc(r.author)} · ${esc([r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ') || '(병원 미입력)')}${r.photos.length ? ' 📷' + r.photos.length : ''}`;
   $('.l2', c).textContent = r.content || '';
   c.onclick = () => openRecord(r);
   return c;
@@ -581,7 +700,7 @@ function weekView() {
   const w = h('<div class="week"></div>'), m = byDate(), [s] = rangeOf(), today = ymd(new Date());
   for (let i = 0; i < 7; i++) {
     const d = addD(s, i), k = ymd(d), list = m[k] || [];
-    const day = h(`<div class="day"><div class="dh"><span class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${fmtD(k)}${k === today ? ' · 오늘' : ''}</span><span class="sp"></span><button class="btn-sm">＋ 기록</button></div></div>`);
+    const day = h(`<div class="day"><div class="dh"><span class="${dayCls(d, k)}">${fmtD(k)}${holidayOf(k) ? ' · ' + esc(holidayOf(k)) : ''}${k === today ? ' · 오늘' : ''}</span><span class="sp"></span><button class="btn-sm">＋ 기록</button></div></div>`);
     $('button', day).onclick = () => openRecord({ date: k });
     if (!list.length) day.append(h('<div class="muted">기록 없음</div>'));
     list.forEach(r => day.append(recCard(r)));
@@ -601,7 +720,8 @@ function yearView() {
     for (let i = 0; i < f.getDay(); i++) g.append(h('<div style="cursor:default"></div>'));
     for (let d = 1; d <= n; d++) {
       const k = ymd(new Date(y, mo, d)), c = (m[k] || []).length;
-      const el = h(`<div class="${c >= 4 ? 'h3' : c >= 2 ? 'h2' : c ? 'h1' : ''}" title="${c}건">${d}</div>`);
+      const dd = new Date(y, mo, d), hol = holidayOf(k);
+      const el = h(`<div class="${c >= 4 ? 'h3' : c >= 2 ? 'h2' : c ? 'h1' : ''} ${dayCls(dd, k)}" title="${hol ? esc(hol) + ' · ' : ''}${c}건">${d}</div>`);
       el.onclick = () => openDay(k); g.append(el);
     }
     wrap.append(box);
@@ -620,70 +740,143 @@ function openDay(k) {
     list.forEach(r => { const c = recCard(r); c.onclick = () => openRecord(r, draw); body.append(c); });
   };
   draw();
-  modal({ title: fmtD(k), body, onClose: () => { renderCal(); } });
+  modal({ title: fmtD(k), body, onClose: () => { redrawCal(); } });
 }
 function upsertLocal(r) { const i = S.recs.findIndex(x => x.id === r.id); if (i >= 0) S.recs[i] = r; else S.recs.push(r); }
 
 /* ---------- 기록 팝업 (자동 저장) ---------- */
 const findProf = (hn, pn) => S.master.professors.find(p => p.hospital === hn && p.name === pn);
 const findHosp = hn => S.master.hospitals.find(x => x.name === hn);
+const deptsOf = hn => [...new Set(S.master.professors.filter(p => p.hospital === hn).map(p => p.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const profsOf = (hn, dn) => S.master.professors.filter(p => p.hospital === hn && (!dn || p.dept === dn)).sort((a, b) => a.name.localeCompare(b.name));
 function datalist(id, arr) { const dl = h(`<datalist id="${id}"></datalist>`); [...new Set(arr.filter(Boolean))].forEach(v => { const o = document.createElement('option'); o.value = v; dl.append(o); }); return dl; }
+function pickRow(items, active, onPick, max = 14) {
+  const row = h('<div class="pick"></div>');
+  items.slice(0, max).forEach(it => { const b = h('<button type="button"></button>'); b.textContent = it.label; if (it.value === active) b.classList.add('on'); b.onclick = () => onPick(it); row.append(b); });
+  if (items.length > max) row.append(h(`<span class="muted" style="align-self:center">외 ${items.length - max}개 · 글자를 입력해 찾아보세요</span>`));
+  return row;
+}
 
 function openRecord(rec, after) {
-  const cur = Object.assign({ id: '', date: ymd(new Date()), type: '방문', author: S.user.id, hospital: '', dept: '', professor: '', content: '', photos: [] }, rec);
+  const cur = Object.assign({ id: '', date: ymd(new Date()), products: [], author: S.user.id, hospital: '', dept: '', professor: '', content: '', photos: [] }, rec);
+  cur.products = [...(cur.products || [])];
   const editable = !cur.id || cur.author === S.user.id || isMaster();
   const body = h(`<div>
-    <div class="row2"><div><label class="f">날짜</label><input type="date" name="date"></div>
-      <div><label class="f">구분</label><div class="types"><button type="button">방문</button><button type="button">일정</button><button type="button">기타</button></div></div></div>
-    <label class="f">병원명</label><input name="hospital" list="dlH" placeholder="예) 서울성모병원" autocomplete="off">
-    <div class="row2"><div><label class="f">진료과</label><input name="dept" list="dlD" placeholder="예) 비뇨의학과" autocomplete="off"></div>
-      <div><label class="f">교수명</label><input name="professor" list="dlP" placeholder="예) 홍길동" autocomplete="off"></div></div>
+    <label class="f">날짜</label><input type="date" name="date" style="max-width:260px">
+    <label class="f">제품 <span class="muted" style="font-weight:400">(눌러서 선택 · 여러 개 가능)</span></label><div class="pick" id="prd"></div>
+    <div id="qs"><label class="f">🔍 교수 이름으로 바로 찾기</label><input id="qsi" placeholder="교수 이름을 입력하면 병원·진료과까지 한 번에 채워져요" autocomplete="off"><div id="qsr"></div></div>
+    <label class="f">병원명</label><input name="hospital" placeholder="예) 서울대병원" autocomplete="off"><div id="pkH"></div>
+    <label class="f">진료과</label><input name="dept" placeholder="예) 흉부외과" autocomplete="off"><div id="pkD"></div>
+    <label class="f">교수명</label><input name="professor" placeholder="예) 홍길동" autocomplete="off"><div id="pkP"></div>
     <div class="links" id="lk"></div>
     <label class="f">내용</label><textarea name="content" placeholder="방문 내용, 대화 내용, 다음 약속 등을 적어주세요"></textarea>
     <label class="f">사진</label><div class="photos" id="phs"></div>
     <p class="muted" style="margin-top:14px">작성자: <b>${esc(cur.author)}</b>${cur.updated ? ' · 마지막 수정 ' + esc(cur.updated.slice(0, 16)) : ''}</p>
   </div>`);
   const foot = h(`<div class="mf"><span class="st"></span>${cur.id && editable ? '<button class="btn-red btn-sm" id="del">삭제</button>' : ''}<button class="btn-pri" id="ok">${editable ? '저장하고 닫기' : '닫기'}</button></div>`);
-  const F = n => $(`[name=${n}]`, body);
+  const F = n => $(`[name=${n}]`, body), V = n => F(n).value.trim();
   F('date').value = cur.date; F('hospital').value = cur.hospital; F('dept').value = cur.dept; F('professor').value = cur.professor; F('content').value = cur.content;
-  const typeBtns = body.querySelectorAll('.types button');
-  const setType = t => { cur.type = t; typeBtns.forEach(b => b.classList.toggle('on', b.textContent === t)); };
-  setType(cur.type || '방문');
-  body.append(datalist('dlH', S.master.hospitals.map(x => x.name)), datalist('dlD', S.master.professors.map(p => p.dept)), h('<datalist id="dlP"></datalist>'));
   const st = $('.st', foot);
   const setSt = (t, cls) => { st.textContent = t; st.className = 'st ' + (cls || ''); };
   setSt(editable ? (cur.id ? '입력하면 자동으로 저장됩니다' : '입력을 시작하면 자동 저장됩니다') : '다른 사람의 기록이라 읽기만 가능합니다');
 
-  function refreshProfList() {
-    const hn = F('hospital').value.trim(), dl = $('#dlP', body); dl.innerHTML = '';
-    S.master.professors.filter(p => !hn || p.hospital === hn).forEach(p => { const o = document.createElement('option'); o.value = p.name; o.label = [p.dept, p.hospital].filter(Boolean).join(' · '); dl.append(o); });
+  /* 제품: 한 번 입력하면 다음부터 버튼으로 선택 */
+  function drawProducts() {
+    const box = $('#prd', body); box.innerHTML = '';
+    if (!editable) {
+      if (!cur.products.length) box.append(h('<span class="muted">선택된 제품 없음</span>'));
+      cur.products.forEach(n => { const b = h('<button type="button" class="on"></button>'); b.textContent = n; box.append(b); });
+      return;
+    }
+    [...new Set([...(S.master.products || []), ...cur.products])].forEach(n => {
+      const on = cur.products.includes(n), b = h('<button type="button"></button>');
+      b.textContent = (on ? '✓ ' : '') + n; b.classList.toggle('on', on);
+      b.onclick = () => { const i = cur.products.indexOf(n); if (i >= 0) cur.products.splice(i, 1); else cur.products.push(n); drawProducts(); changed(); };
+      box.append(b);
+    });
+    const add = h('<button type="button" class="add">＋ 새 제품</button>');
+    add.onclick = () => {
+      const w = h('<span style="display:inline-flex;gap:6px"><input placeholder="제품명 입력" style="width:170px;min-height:42px"><button type="button" class="btn-pri btn-sm">추가</button></span>');
+      add.replaceWith(w); const inp = $('input', w); inp.focus();
+      const ok = () => { const v = inp.value.trim().replace(/,/g, ' '); if (v) { if (!S.master.products.includes(v)) S.master.products.push(v); if (!cur.products.includes(v)) cur.products.push(v); changed(); } drawProducts(); };
+      $('button', w).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+    };
+    box.append(add);
   }
+
+  /* 병원 → 진료과 → 교수 연결 선택 */
+  function afterPick() { changed(); drawPickers(); refreshLinks(); }
+  function drawPickers() {
+    const pkH = $('#pkH', body), pkD = $('#pkD', body), pkP = $('#pkP', body);
+    pkH.innerHTML = ''; pkD.innerHTML = ''; pkP.innerHTML = '';
+    if (!editable) return;
+    const hn = V('hospital'), dn = V('dept'), pn = V('professor');
+    if (!findHosp(hn)) {
+      const hs = S.master.hospitals.map(x => x.name).filter(n => !hn || n.includes(hn));
+      pkH.append(pickRow(hs.map(n => ({ label: n, value: n })), hn, it => {
+        F('hospital').value = it.value;
+        if (!deptsOf(it.value).includes(V('dept'))) F('dept').value = '';
+        if (!findProf(it.value, V('professor'))) F('professor').value = '';
+        afterPick();
+      }));
+      if (hn && !hs.length) pkH.append(h('<div class="muted" style="margin-top:4px">새 병원으로 자동 등록됩니다</div>'));
+      return;
+    }
+    const ds = deptsOf(hn);
+    if (ds.length) pkD.append(pickRow(ds.map(d => ({ label: d, value: d })), dn, it => {
+      F('dept').value = it.value;
+      const P = findProf(hn, V('professor')); if (P && P.dept && P.dept !== it.value) F('professor').value = '';
+      afterPick();
+    }, 30));
+    const ps = profsOf(hn, ds.includes(dn) ? dn : '');
+    if (ps.length) pkP.append(pickRow(ps.map(p => ({ label: (ds.includes(dn) || !p.dept ? p.name : `${p.name} (${p.dept})`), value: p.name, p })), pn, it => {
+      F('professor').value = it.value; if (it.p.dept) F('dept').value = it.p.dept; afterPick();
+    }, 40));
+  }
+  $('#qsi', body).oninput = () => {
+    const q = $('#qsi', body).value.trim(), r = $('#qsr', body); r.innerHTML = '';
+    if (!q) return;
+    const list = S.master.professors.filter(p => p.name.includes(q)).slice(0, 10);
+    if (!list.length) r.append(h('<div class="muted" style="padding:6px 2px">등록된 교수가 없어요. 아래 칸에 직접 입력하면 자동으로 등록됩니다.</div>'));
+    list.forEach(p => {
+      const b = h('<button type="button" class="qsr"></button>');
+      b.innerHTML = `<b>${esc(p.name)}</b> 교수 · ${esc(p.dept || '진료과 미입력')} · ${esc(p.hospital)}`;
+      b.onclick = () => { F('hospital').value = p.hospital; F('dept').value = p.dept || ''; F('professor').value = p.name; $('#qsi', body).value = ''; r.innerHTML = ''; afterPick(); };
+      r.append(b);
+    });
+  };
+  if (!editable || !S.master.professors.length) $('#qs', body).remove();
+
   function refreshLinks() {
     const lk = $('#lk', body); lk.innerHTML = '';
-    const hn = F('hospital').value.trim(), pn = F('professor').value.trim(), H0 = findHosp(hn), P = findProf(hn, pn);
+    const hn = V('hospital'), pn = V('professor'), H0 = findHosp(hn), P = findProf(hn, pn);
     if (P && P.link) lk.append(h(`<a target="_blank" rel="noopener" href="${esc(P.link)}">👤 교수 소개</a>`));
     if (H0 && H0.timetable) lk.append(h(`<a target="_blank" rel="noopener" href="${esc(H0.timetable)}">🕘 진료시간표</a>`));
     if (H0 && H0.site) lk.append(h(`<a target="_blank" rel="noopener" href="${esc(H0.site)}">🏥 병원 홈페이지</a>`));
+    if (P) { const hb = h('<button type="button">📖 이 교수 히스토리</button>'); hb.onclick = () => showHistPopup({ hospital: P.hospital, dept: P.dept, professor: P.name }); lk.append(hb); }
     if (P && P.memo) lk.append(h(`<span class="muted" style="align-self:center">📌 ${esc(P.memo)}</span>`));
-    if (hn && pn && (!P || !P.link)) { const b = h('<button type="button">＋ 교수 소개 링크 등록</button>'); b.onclick = () => editProf(P || { hospital: hn, dept: F('dept').value.trim(), name: pn }, () => { refreshLinks(); }); lk.append(b); }
+    if (editable && hn && pn && (!P || !P.link)) { const b = h('<button type="button">＋ 교수 소개 링크 등록</button>'); b.onclick = () => editProf(P || { hospital: hn, dept: V('dept'), name: pn }, () => { refreshLinks(); drawPickers(); }); lk.append(b); }
   }
-  F('professor').addEventListener('change', () => { const P = findProf(F('hospital').value.trim(), F('professor').value.trim()); if (P && P.dept && !F('dept').value.trim()) { F('dept').value = P.dept; changed(); } refreshLinks(); });
-  F('hospital').addEventListener('change', () => { refreshProfList(); refreshLinks(); });
-  refreshProfList(); refreshLinks();
+  ['hospital', 'dept', 'professor'].forEach(n => F(n).addEventListener('input', () => {
+    if (n === 'professor') { const P = findProf(V('hospital'), V('professor')); if (P && P.dept && !V('dept')) F('dept').value = P.dept; }
+    drawPickers(); refreshLinks();
+  }));
+  drawProducts(); drawPickers(); refreshLinks();
 
   /* 자동 저장 */
   let dirty = false, saving = null, timer = null;
-  const collect = () => ({ id: cur.id, date: F('date').value, type: cur.type, hospital: F('hospital').value, dept: F('dept').value, professor: F('professor').value, content: F('content').value });
+  const collect = () => ({ id: cur.id, date: F('date').value, products: cur.products.slice(), hospital: F('hospital').value, dept: F('dept').value, professor: F('professor').value, content: F('content').value });
   function changed() { if (!editable) return; dirty = true; setSt('입력 중…'); clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 1200); }
   async function save(force) {
     clearTimeout(timer);
     if (saving) await saving.catch(() => {});
     if (!editable || !dirty) return;
     const d = collect();
-    if (!d.id && !force && !d.hospital.trim() && !d.professor.trim() && !d.content.trim()) { dirty = false; setSt('입력을 시작하면 자동 저장됩니다'); return; }
+    if (!d.id && !force && !d.hospital.trim() && !d.professor.trim() && !d.content.trim() && !d.products.length) { dirty = false; setSt('입력을 시작하면 자동 저장됩니다'); return; }
     if (!d.date) { setSt('날짜를 선택해주세요', 'bad'); throw new Error('날짜 없음'); }
     dirty = false; setSt('저장 중…');
     saving = api('saveRecord', { record: d }).then(r => {
+      if (r.master) { setMaster(r.master); delete r.master; }
       Object.assign(cur, { id: r.id, author: r.author, photos: r.photos, updated: r.updated }); upsertLocal(r);
       setSt('✓ 자동 저장됨 ' + new Date().toTimeString().slice(0, 5), 'ok');
       if (!$('#del', foot) && editable) { const db = h('<button class="btn-red btn-sm" id="del">삭제</button>'); db.onclick = doDelete; $('#ok', foot).before(db); }
@@ -691,7 +884,6 @@ function openRecord(rec, after) {
     return saving;
   }
   ['date', 'hospital', 'dept', 'professor', 'content'].forEach(n => F(n).addEventListener('input', changed));
-  typeBtns.forEach(b => b.onclick = () => { if (!editable) return; setType(b.textContent); changed(); });
   if (!editable) { ['date', 'hospital', 'dept', 'professor', 'content'].forEach(n => F(n).readOnly = true); F('date').disabled = true; }
 
   /* 사진 */
@@ -735,13 +927,17 @@ function openRecord(rec, after) {
   }
   const delBtn = $('#del', foot); if (delBtn) delBtn.onclick = doDelete;
   let finished = false;
-  const finish = () => { if (finished) return; finished = true; loadMaster().then(() => { if (after) after(); if (S.tab === 'cal' && !after) renderCal(); if (S.tab === 'hist') runHist(); }); };
+  const finish = () => { if (finished) return; finished = true; if (after) after(); if (S.tab === 'cal') redrawCal(); if (S.tab === 'hist') runHist(); };
   const m = modal({
     title: cur.id ? (editable ? '기록 보기 · 수정' : '기록 보기') : '새 기록', body, foot,
-    onClose: async () => {
-      try { if (dirty || saving) await save(); }
-      catch (e) { if (!confirm('저장에 실패했습니다.\n' + e.message + '\n\n그래도 닫을까요? (입력한 내용이 사라질 수 있어요)')) return false; }
-      finish();
+    onClose: () => {
+      if (!(dirty || saving)) { finish(); return; }
+      /* 기다리지 않고 바로 닫고, 저장은 뒤에서 마무리 */
+      const snap = Object.assign({}, cur, collect(), { products: cur.products.slice() });
+      if (cur.id) { upsertLocal(Object.assign({}, snap, { photos: cur.photos })); finish(); finished = false; }
+      toast('저장 중…');
+      save().then(() => { toast('✓ 저장되었습니다'); finish(); })
+        .catch(e => { alert('저장에 실패했습니다: ' + e.message + '\n\n적으신 내용을 다시 열어드릴게요. 잠시 후 다시 저장해주세요.'); openRecord(snap, after); });
     }
   });
   $('#ok', foot).onclick = () => m.close();
@@ -763,28 +959,36 @@ function shrink(file, max = 1600, q = 0.75) {
 /* ---------- 병원·교수 ---------- */
 function renderHosp() {
   const main = $('#main'); main.innerHTML = '';
-  const bar = h(`<div class="bar"><input placeholder="🔍 병원 또는 교수 이름 검색"><button class="btn-pri">＋ 병원 추가</button></div>`);
+  const bar = h(`<div class="bar"><input placeholder="🔍 병원 · 진료과 · 교수 이름 검색"><button class="btn-pri">＋ 병원 추가</button></div>`);
   const list = h('<div></div>');
   $('button', bar).onclick = () => editHosp({}, renderHosp);
   const draw = () => {
     const q = $('input', bar).value.trim(); list.innerHTML = '';
     const hs = S.master.hospitals.filter(x => !q || x.name.includes(q) || S.master.professors.some(p => p.hospital === x.name && (p.name.includes(q) || (p.dept || '').includes(q))));
-    if (!hs.length) list.append(h(`<div class="empty">${q ? '검색 결과가 없습니다' : '등록된 병원이 없습니다. 기록을 쓰면 병원·교수가 자동으로 등록됩니다.'}</div>`));
+    if (!hs.length) list.append(h(`<div class="empty">${q ? '검색 결과가 없습니다' : '등록된 병원이 없습니다. 기록을 쓰면 병원·진료과·교수가 자동으로 등록됩니다.'}</div>`));
     hs.forEach(x => {
-      const c = h(`<div class="card"><h3><span>🏥 ${esc(x.name)}</span><span class="sp"></span><button class="btn-sm">수정</button></h3><div class="links"></div><div class="muted" style="white-space:pre-wrap;margin-top:6px">${esc(x.memo)}</div><div class="pls" style="margin-top:8px"></div></div>`);
+      const c = h(`<div class="card"><h3><span>🏥 ${esc(x.name)}</span><span class="sp"></span><button class="btn-sm">병원 정보 수정</button></h3><div class="links"></div><div class="muted" style="white-space:pre-wrap;margin-top:6px">${esc(x.memo)}</div><div class="pls" style="margin-top:6px"></div></div>`);
       $('h3 button', c).onclick = () => editHosp(x, renderHosp);
       const lk = $('.links', c);
       if (x.timetable) lk.append(h(`<a target="_blank" rel="noopener" href="${esc(x.timetable)}">🕘 진료시간표</a>`));
       if (x.site) lk.append(h(`<a target="_blank" rel="noopener" href="${esc(x.site)}">🏥 홈페이지</a>`));
-      const hb = h('<button type="button">📖 방문 히스토리</button>'); hb.onclick = () => { S.tab = 'hist'; S.histQ = { hospital: x.name, professor: '' }; renderShell(); }; lk.append(hb);
-      const pls = $('.pls', c);
-      S.master.professors.filter(p => p.hospital === x.name).sort((a, b) => ((a.dept || '') + a.name).localeCompare((b.dept || '') + b.name)).forEach(p => {
-        const r = h(`<div class="pl"><span class="nm"><b>${esc(p.name)}</b> 교수 <span class="muted">${esc(p.dept || '')}${p.memo ? ' · ' + esc(p.memo) : ''}</span></span></div>`);
-        if (p.link) r.append(h(`<a class="btn-sm" style="text-decoration:none;border:1px solid #cdd9f5;border-radius:8px;padding:6px 10px;background:#f3f7ff;color:var(--pri-d)" target="_blank" rel="noopener" href="${esc(p.link)}">소개</a>`));
-        const e = h('<button class="btn-sm">수정</button>'); e.onclick = () => editProf(p, renderHosp); r.append(e);
-        pls.append(r);
+      const hb = h('<button type="button">📖 병원 전체 히스토리</button>'); hb.onclick = () => showHistPopup({ hospital: x.name }); lk.append(hb);
+      const pls = $('.pls', c), profs = S.master.professors.filter(p => p.hospital === x.name);
+      const depts = [...new Set(profs.map(p => p.dept || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+      depts.forEach(d => {
+        const ps = profs.filter(p => (p.dept || '') === d).sort((a, b) => a.name.localeCompare(b.name));
+        const dh = h(`<div class="dept"><b>${esc(d || '진료과 미입력')}</b><span class="muted">교수 ${ps.length}명</span><span class="sp"></span></div>`);
+        if (d) { const b = h('<button class="btn-sm">📖 과 히스토리</button>'); b.onclick = () => showHistPopup({ hospital: x.name, dept: d }); dh.append(b); }
+        pls.append(dh);
+        ps.forEach(p => {
+          const r = h(`<div class="pl"><span class="nm"><b>${esc(p.name)}</b> 교수 <span class="muted">${p.memo ? esc(p.memo) : ''}</span></span></div>`);
+          if (p.link) r.append(h(`<a class="lnk" target="_blank" rel="noopener" href="${esc(p.link)}">소개</a>`));
+          const hb2 = h('<button class="btn-sm">📖</button>'); hb2.title = '히스토리'; hb2.onclick = () => showHistPopup({ hospital: x.name, dept: p.dept, professor: p.name }); r.append(hb2);
+          const e = h('<button class="btn-sm">수정</button>'); e.onclick = () => editProf(p, renderHosp); r.append(e);
+          pls.append(r);
+        });
       });
-      const ap = h('<button class="btn-sm" style="margin-top:6px">＋ 교수 추가</button>'); ap.onclick = () => editProf({ hospital: x.name }, renderHosp); pls.append(ap);
+      const ap = h('<button class="btn-sm" style="margin-top:8px">＋ 교수 추가</button>'); ap.onclick = () => editProf({ hospital: x.name }, renderHosp); pls.append(ap);
       list.append(c);
     });
   };
@@ -817,7 +1021,7 @@ function formModal(title, fields, obj, saveFn, delFn, after) {
 }
 function editHosp(x, after) {
   formModal(x.name ? '병원 정보 수정' : '병원 추가', [
-    ['name', '병원명', { ro: true, ph: '예) 서울성모병원' }],
+    ['name', '병원명', { ro: true, ph: '예) 서울대병원' }],
     ['timetable', '진료시간표 주소 (링크)', { ph: 'https://… 병원 진료시간표 페이지' }],
     ['site', '병원 홈페이지 / 의료진 소개 주소', { ph: 'https://…' }],
     ['memo', '메모', { area: true, ph: '예) 외래 본관 3층, 주차 B2' }]
@@ -826,40 +1030,83 @@ function editHosp(x, after) {
 function editProf(p, after) {
   formModal(p.id ? '교수 정보 수정' : '교수 추가', [
     ['hospital', '병원', { ro: true, list: S.master.hospitals.map(x => x.name) }],
-    ['dept', '진료과', { list: S.master.professors.map(x => x.dept) }],
+    ['dept', '진료과', { list: p.hospital ? deptsOf(p.hospital) : S.master.professors.map(x => x.dept) }],
     ['name', '교수명'],
     ['link', '교수 소개 페이지 주소 (병원 사이트)', { ph: 'https://… 의료진 소개 페이지' }],
     ['memo', '메모 (진료 요일 등)', { area: true, ph: '예) 화·목 오전 진료, 오후 수술' }]
   ], p, v => api('saveProfessor', { professor: v }), p.id && isMaster() ? () => api('deleteProfessor', { id: p.id }) : null, after);
 }
 
-/* ---------- 히스토리 ---------- */
-function renderHist() {
-  const main = $('#main'); main.innerHTML = '';
-  const q = S.histQ || { hospital: '', professor: '', author: '' };
-  const bar = h(`<div class="bar"><select id="hh"><option value="">병원 전체</option></select><select id="hp"><option value="">교수 전체</option></select><select id="ha"><option value="">작성자 전체</option></select><button class="btn-pri" id="hgo">조회</button></div>`);
-  S.master.hospitals.forEach(x => $('#hh', bar).append(new Option(x.name, x.name)));
-  S.master.users.forEach(u => $('#ha', bar).append(new Option(u, u)));
-  const fillP = () => { const s = $('#hp', bar), hn = s.closest('.bar').querySelector('#hh').value; s.innerHTML = '<option value="">교수 전체</option>'; S.master.professors.filter(p => !hn || p.hospital === hn).forEach(p => s.append(new Option(`${p.name} (${p.dept || '-'}${hn ? '' : ', ' + p.hospital})`, p.name))); };
-  $('#hh', bar).value = q.hospital || ''; fillP(); $('#hp', bar).value = q.professor || ''; $('#ha', bar).value = q.author || '';
-  $('#hh', bar).onchange = fillP;
-  $('#hgo', bar).onclick = () => { S.histQ = { hospital: $('#hh', bar).value, professor: $('#hp', bar).value, author: $('#ha', bar).value }; runHist(); };
-  main.append(bar, h('<div id="hres"></div>'));
-  if (S.histQ) runHist(); else $('#hres').append(h('<div class="empty">병원·교수·작성자를 고르고 [조회]를 누르세요.<br>아무것도 고르지 않으면 전체 기록이 나옵니다.</div>'));
+/* ---------- 히스토리 (병원 → 진료과 → 교수별 누적, 과거 → 현재 순) ---------- */
+const fmtS = s => { const d = pd(s); return `${String(d.getFullYear()).slice(2)}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${DOW[d.getDay()]})`; };
+const countBy = (arr, fn) => { const m = {}; arr.forEach(x => [].concat(fn(x)).forEach(k => { if (k) m[k] = (m[k] || 0) + 1; })); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+function histItem(r, after) {
+  const c = h(`<div class="hi"><div class="hd"><b>${esc(fmtS(r.date))}</b><span class="who2"></span>${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div><div class="hc"></div></div>`);
+  const w = $('.who2', c); w.textContent = r.author; w.style.background = colorOf(r.author);
+  $('.hc', c).textContent = r.content || '(내용 없음)';
+  c.onclick = () => openRecord(r, after);
+  return c;
 }
-async function runHist() {
-  const box = $('#hres'); if (!box) return;
+async function fillHist(box, q) {
   box.innerHTML = '<div class="empty">불러오는 중…</div>';
-  let list; try { list = await api('history', S.histQ || {}); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  let list; try { list = await api('history', q); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   box.innerHTML = '';
   if (!list.length) { box.append(h('<div class="empty">기록이 없습니다</div>')); return; }
-  const visits = list.filter(r => r.type === '방문'), by = {};
-  list.forEach(r => by[r.author] = (by[r.author] || 0) + 1);
-  const st = h(`<div class="stats"><div><span class="muted">전체 기록</span><b>${list.length}건</b></div><div><span class="muted">방문</span><b>${visits.length}회</b></div><div><span class="muted">최근 기록</span><b>${esc(fmtD(list[0].date))}</b></div><div><span class="muted">작성자별</span><b style="font-size:15px;line-height:1.6">${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div></div>`);
-  box.append(st);
-  let ym = '';
-  list.forEach(r => { const m = r.date.slice(0, 7); if (m !== ym) { ym = m; box.append(h(`<h3 style="margin:16px 0 4px">${+m.slice(0, 4)}년 ${+m.slice(5)}월</h3>`)); } box.append(recCard(r, true)); });
+  const prods = countBy(list, r => r.products || []);
+  box.append(h(`<div class="stats">
+    <div><span class="muted">전체 기록</span><b>${list.length}건</b></div>
+    <div><span class="muted">기간</span><b style="font-size:16px">${esc(fmtS(list[0].date))} ~ ${esc(fmtS(list[list.length - 1].date))}</b></div>
+    <div><span class="muted">작성자별</span><b style="font-size:15px;line-height:1.6">${countBy(list, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
+    ${prods.length ? `<div><span class="muted">제품별</span><b style="font-size:15px;line-height:1.6">${prods.slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}</div>`));
+  const tree = {};
+  list.forEach(r => { const a = (tree[r.hospital || '(병원 미입력)'] = tree[r.hospital || '(병원 미입력)'] || {}), b = (a[r.dept || '진료과 미입력'] = a[r.dept || '진료과 미입력'] || {}); (b[r.professor || '(교수 미입력)'] = b[r.professor || '(교수 미입력)'] || []).push(r); });
+  const nProf = Object.values(tree).reduce((n, a) => n + Object.values(a).reduce((m, b) => m + Object.keys(b).length, 0), 0);
+  const tools = h('<div class="bar" style="margin-bottom:6px"><span class="muted" style="flex:1">교수 이름을 누르면 기록이 펼쳐집니다 · 기록을 누르면 상세 보기</span><button class="btn-sm">모두 펼치기</button><button class="btn-sm">모두 접기</button></div>');
+  tools.querySelectorAll('button')[0].onclick = () => box.querySelectorAll('details').forEach(d => d.open = true);
+  tools.querySelectorAll('button')[1].onclick = () => box.querySelectorAll('details').forEach(d => d.open = false);
+  if (nProf > 1) box.append(tools);
+  const again = () => fillHist(box, q);
+  Object.keys(tree).sort().forEach(hn => {
+    if (Object.keys(tree).length > 1 || !q.hospital) box.append(h(`<h3 class="hh">🏥 ${esc(hn)}</h3>`));
+    Object.keys(tree[hn]).sort().forEach(dn => {
+      if (!q.dept) box.append(h(`<h4 class="hd2">${esc(dn)}</h4>`));
+      Object.keys(tree[hn][dn]).sort().forEach(pn => {
+        const rs = tree[hn][dn][pn];
+        const d = h(`<details class="pg"${nProf <= 3 ? ' open' : ''}><summary><b>${esc(pn)}${pn.startsWith('(') ? '' : ' 교수'}</b> <span class="cnt">${rs.length}건</span> <span class="muted">${esc(fmtS(rs[0].date))} ~ ${esc(fmtS(rs[rs.length - 1].date))} · ${countBy(rs, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(', ')}</span></summary></details>`);
+        rs.forEach(r => d.append(histItem(r, again)));
+        box.append(d);
+      });
+    });
+  });
 }
+function showHistPopup(q) {
+  const box = h('<div style="padding-top:10px"></div>');
+  const title = q.professor ? `${q.professor} 교수 히스토리` : q.dept ? `${q.hospital} · ${q.dept} 히스토리` : `${q.hospital} 히스토리`;
+  modal({ title, body: box, wide: true });
+  fillHist(box, q);
+}
+function renderHist() {
+  const main = $('#main'); main.innerHTML = '';
+  const q = S.histQ || {};
+  const bar = h(`<div class="bar"><select id="hh"></select><select id="hd"></select><select id="hp"></select><select id="ha"></select><button class="btn-pri" id="hgo">조회</button></div>`);
+  const sel = (id, first, opts, v) => { const s = $(id, bar); s.innerHTML = ''; s.append(new Option(first, '')); opts.forEach(o => s.append(new Option(o[1], o[0]))); s.value = opts.some(o => o[0] === v) ? v : ''; };
+  const fill = () => {
+    const hn = $('#hh', bar).value, dn = $('#hd', bar).value, pn = $('#hp', bar).value;
+    sel('#hd', '진료과 전체', hn ? deptsOf(hn).map(d => [d, d]) : [], dn);
+    const d2 = $('#hd', bar).value;
+    sel('#hp', '교수 전체', hn ? profsOf(hn, d2).map(p => [p.name, d2 ? p.name : `${p.name} (${p.dept || '-'})`]) : [], pn);
+  };
+  sel('#hh', '병원 전체', S.master.hospitals.map(x => [x.name, x.name]), q.hospital || '');
+  $('#hd', bar).append(new Option('', q.dept || '')); $('#hd', bar).value = q.dept || '';
+  $('#hp', bar).append(new Option('', q.professor || '')); $('#hp', bar).value = q.professor || '';
+  fill();
+  sel('#ha', '작성자 전체', S.master.users.map(u => [u, u]), q.author || '');
+  $('#hh', bar).onchange = fill; $('#hd', bar).onchange = fill;
+  $('#hgo', bar).onclick = () => { S.histQ = { hospital: $('#hh', bar).value, dept: $('#hd', bar).value, professor: $('#hp', bar).value, author: $('#ha', bar).value }; runHist(); };
+  main.append(h('<p class="muted" style="margin:0 0 8px">병원 → 진료과 → (교수)를 고르고 [조회]를 누르면, 교수별로 지금까지의 기록이 <b>과거부터 최근 순</b>으로 쭉 나옵니다.</p>'), bar, h('<div id="hres"></div>'));
+  if (S.histQ) runHist(); else $('#hres').append(h('<div class="empty">예) 서울대병원 → 흉부외과 → [조회]</div>'));
+}
+function runHist() { const box = $('#hres'); if (box) fillHist(box, S.histQ || {}); }
 
 /* ---------- 관리 ---------- */
 async function renderAdmin() {
@@ -883,14 +1130,53 @@ async function renderAdmin() {
     }
     tb.append(tr);
   });
-  main.append(add, h('<h3>계정 목록</h3>'), tb, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
+  /* 제품 */
+  const pr = h(`<div class="card" style="margin-top:16px"><h3>📦 제품 목록</h3><p class="muted">기록할 때 버튼으로 고르는 제품입니다. 기록 화면의 '＋ 새 제품'으로도 추가됩니다. 삭제해도 이미 쓴 기록에는 그대로 남아요.</p><div class="pick" id="pl"></div><div class="bar" style="margin-top:10px"><input id="pn" placeholder="새 제품명"><button class="btn-pri" id="pa">추가</button></div></div>`);
+  const drawP = () => {
+    const box = $('#pl', pr); box.innerHTML = '';
+    if (!S.master.products.length) box.append(h('<span class="muted">아직 없습니다</span>'));
+    S.master.products.forEach(n => { const b = h('<button type="button"></button>'); b.textContent = n + '  ✕'; b.title = '눌러서 삭제'; b.onclick = async () => { if (!confirm(`'${n}' 제품을 목록에서 삭제할까요?`)) return; try { setMaster(await api('deleteProduct', { name: n })); drawP(); } catch (e) { toast(e.message); } }; box.append(b); });
+  };
+  $('#pa', pr).onclick = async () => { try { setMaster(await api('addProduct', { name: $('#pn', pr).value })); $('#pn', pr).value = ''; drawP(); } catch (e) { toast(e.message); } };
+  drawP();
+  /* 공휴일 */
+  const ho = h(`<div class="card"><h3>📅 공휴일 추가</h3><p class="muted">2025~2027년 법정 공휴일·대체공휴일은 이미 들어 있습니다. 임시공휴일이나 2028년 이후 공휴일만 여기서 추가하세요.</p><div class="bar"><input type="date" id="hdt" style="max-width:200px"><input id="hnm" placeholder="이름 (예: 임시공휴일)"><button class="btn-pri" id="hadd">추가</button></div><div id="hl"></div></div>`);
+  const drawH = () => {
+    const box = $('#hl', ho); box.innerHTML = '';
+    (S.master.holidays || []).slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(x => {
+      const r = h(`<div class="pl"><span class="nm">${esc(x.date)} · ${esc(x.name)}</span><button class="btn-sm btn-red">삭제</button></div>`);
+      $('button', r).onclick = async () => { try { setMaster(await api('deleteHoliday', x)); drawH(); } catch (e) { toast(e.message); } };
+      box.append(r);
+    });
+  };
+  $('#hadd', ho).onclick = async () => { try { setMaster(await api('addHoliday', { date: $('#hdt', ho).value, name: $('#hnm', ho).value })); $('#hnm', ho).value = ''; drawH(); S.cache = {}; } catch (e) { toast(e.message); } };
+  drawH();
+  main.append(add, h('<h3>계정 목록</h3>'), tb, pr, ho, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
 }
 
 /* ---------- 시작 ---------- */
+function applyBoot(d, key) {
+  if (d.master) setMaster(d.master);
+  if (d.records) { S.cache[key] = d.records; S.fresh[key] = Date.now(); S.recs = d.records; }
+  saveBootCache();
+}
 (async () => {
   try { S.token = localStorage.getItem('yj_token'); } catch (e) {}
   if (!S.token) return renderLogin();
-  try { S.user = (await api('me')).user; await startMain(); } catch (e) { renderLogin(); }
+  const [s, e] = rangeOf(), key = rangeKey(s, e);
+  let c = null; try { c = JSON.parse(localStorage.getItem('yj_boot') || 'null'); } catch (x) {}
+  /* 지난번 화면을 먼저 바로 보여주고, 최신 내용은 뒤에서 받아옴 */
+  if (c && c.user) {
+    S.user = c.user; setMaster(c.master);
+    if (c.key === key && c.records) { S.cache[key] = c.records; S.fresh[key] = Date.now(); }
+    renderShell();
+  }
+  try {
+    const d = await api('boot', { from: ymd(s), to: ymd(e) });
+    const changed = !c || JSON.stringify([c.user, c.master, c.records]) !== JSON.stringify([d.user, d.master, d.records]);
+    S.user = d.user; applyBoot(d, key);
+    if (changed && !document.querySelector('.ov')) renderShell();
+  } catch (x) { if (!S.user || !S.token) renderLogin(); }
 })();
 </script>
 </body>
