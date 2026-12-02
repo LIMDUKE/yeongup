@@ -84,6 +84,22 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .mf{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
 .mf .st{flex:1;font-size:14px;color:var(--sub)}
 .st.ok{color:var(--ok)}.st.bad{color:var(--red);font-weight:700}
+.mwrap{display:grid;gap:14px}
+@media (min-width:900px){.mwrap{grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start}.dpanel{position:sticky;top:120px;max-height:calc(100vh - 140px);overflow-y:auto}}
+.mdot .cell{min-height:66px;align-items:center;padding:6px 2px}
+.mdot .dtop{flex-direction:column;gap:0;align-items:center;max-width:100%}
+.mdot .hol{font-size:10px;max-width:100%}
+.dots{display:flex;gap:3px;justify-content:center;flex-wrap:wrap;margin-top:5px}
+.dots i{width:7px;height:7px;border-radius:50%;display:block}
+.dots b{font-size:10px;color:var(--sub);line-height:7px}
+.cell.sel{background:#e6eeff !important;box-shadow:inset 0 0 0 2px var(--pri)}
+.dpanel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.dph{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:18px}
+.dph .sp{flex:1}
+.ini{color:#fff;border-radius:6px;padding:0 6px;font-size:13px;margin-right:6px;font-weight:700}
+.cat{display:inline-block;font-size:13px;border:1px solid #f0b37e;color:#b4570b;background:#fff4ea;border-radius:6px;padding:0 6px;margin-right:6px;font-weight:700}
+.rc .l3{font-size:15px;color:#3a4256;margin-top:3px}
+.ctrl .mt{margin-left:4px}
 .pick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .pick button{min-height:40px;padding:6px 14px;border-radius:20px;font-size:15px;background:#f5f7fb}
 .pick button.on{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:700}
@@ -159,11 +175,12 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 /* ===== 영업일지 공통 로직 (서버와 체험모드가 같이 사용) ===== */
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
-  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','제품'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','내용'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제']] },
+  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','제품'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','내용'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','구분']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
   products: { sheet: '제품', cols: [['name','제품'],['createdBy','등록자'],['created','등록일시']] },
-  holidays: { sheet: '공휴일추가', cols: [['date','날짜'],['name','이름']] }
+  holidays: { sheet: '공휴일추가', cols: [['date','날짜'],['name','이름']] },
+  categories: { sheet: '구분목록', cols: [['name','구분']] }
 };
 
 function makeCore(rawStore, env) {
@@ -190,7 +207,7 @@ function makeCore(rawStore, env) {
   function checkPw(pw) { if (String(pw || '').length < 4) throw err('비밀번호는 4자리 이상으로 해주세요'); }
   function parsePhotos(s) { try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function toRecord(r) {
-    return { id: r.id, date: r.date, products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
+    return { id: r.id, date: r.date, category: r.category, products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, content: r.content, photos: parsePhotos(r.photos), created: r.created, updated: r.updated };
   }
   function splitList(s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
@@ -223,6 +240,11 @@ function makeCore(rawStore, env) {
 
   function autoRegister(d, me) {
     var changed = false;
+    if (d.category && !find('categories', function (x) { return x.name === d.category; })) {
+      if (!store.all('categories').length) ['영업', '납품'].forEach(function (x) { store.add('categories', { name: x }); });
+      if (!find('categories', function (x) { return x.name === d.category; })) store.add('categories', { name: d.category });
+      changed = true;
+    }
     splitList(d.products).forEach(function (pn) {
       if (!find('products', function (x) { return x.name === pn; })) { store.add('products', { name: pn, createdBy: me.id, created: env.now() }); changed = true; }
     });
@@ -261,7 +283,7 @@ function makeCore(rawStore, env) {
   };
   H.saveRecord = function (b, me) {
     var r = b.record || {};
-    var d = { date: clean(r.date), products: joinList(r.products), hospital: clean(r.hospital), dept: clean(r.dept),
+    var d = { date: clean(r.date), category: clean(r.category), products: joinList(r.products), hospital: clean(r.hospital), dept: clean(r.dept),
       professor: clean(r.professor), content: String(r.content == null ? '' : r.content), updated: env.now() };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) throw err('날짜가 올바르지 않습니다');
     var id = clean(r.id);
@@ -314,7 +336,8 @@ function makeCore(rawStore, env) {
       professors: store.all('professors').map(strip).sort(byName),
       users: store.all('users').filter(isActive).map(function (u) { return u.id; }),
       products: store.all('products').map(function (x) { return x.name; }),
-      holidays: store.all('holidays').map(function (x) { return { date: x.date, name: x.name }; })
+      holidays: store.all('holidays').map(function (x) { return { date: x.date, name: x.name }; }),
+      categories: store.all('categories').map(function (x) { return x.name; })
     };
   };
   H.saveHospital = function (b, me) {
@@ -372,6 +395,20 @@ function makeCore(rawStore, env) {
     if (cur) store.del('products', cur._row);
     return H.masterData();
   };
+  H.addCategory = function (b) {
+    var n = clean(b.name);
+    if (!n) throw err('구분 이름을 입력해주세요');
+    if (!store.all('categories').length) ['영업', '납품'].forEach(function (x) { store.add('categories', { name: x }); });
+    if (!find('categories', function (x) { return x.name === n; })) store.add('categories', { name: n });
+    return H.masterData();
+  };
+  H.deleteCategory = function (b) {
+    var all = store.all('categories');
+    if (!all.length) ['영업', '납품'].forEach(function (x) { store.add('categories', { name: x }); });
+    var cur = find('categories', function (x) { return x.name === b.name; });
+    if (cur) store.del('categories', cur._row);
+    return H.masterData();
+  };
   H.addHoliday = function (b) {
     var dt = clean(b.date), n = clean(b.name);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !n) throw err('날짜와 이름을 입력해주세요');
@@ -414,9 +451,9 @@ function makeCore(rawStore, env) {
   var PUBLIC = { login: 1 };
   var WRITE = { changePassword: 1, saveRecord: 1, deleteRecord: 1, uploadPhoto: 1, deletePhoto: 1, saveHospital: 1,
     deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, addUser: 1, resetPassword: 1, setActive: 1,
-    addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1 };
+    addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
   var MASTER = { deleteHospital: 1, deleteProfessor: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1,
-    deleteProduct: 1, addHoliday: 1, deleteHoliday: 1 };
+    deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, deleteCategory: 1 };
 
   function handle(b) {
     memo = {};
@@ -476,7 +513,7 @@ const Demo = (() => {
     core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', site: 'https://www.example.com', timetable: 'https://www.example.com', memo: '본관 3층 외래' } });
     core.handle({ action: 'saveProfessor', token: t, professor: { hospital: '예시대학병원', dept: '비뇨의학과', name: '홍길동', link: 'https://www.example.com', memo: '화·목 오전 진료' } });
     const d = new Date(), ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    core.handle({ action: 'saveRecord', token: t, record: { date: ymd, products: ['샘플제품'], hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', content: '체험용 예시 기록입니다.\n신제품 샘플 전달, 다음 주 재방문 약속.' } });
+    core.handle({ action: 'saveRecord', token: t, record: { date: ymd, category: '영업', products: ['샘플제품'], hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', content: '체험용 예시 기록입니다.\n신제품 샘플 전달, 다음 주 재방문 약속.' } });
   }
   return {
     handle: body => core.handle(body),
@@ -486,7 +523,7 @@ const Demo = (() => {
 </script>
 <script>
 /* ===== 화면 ===== */
-const S = { token: null, user: null, tab: 'cal', view: 'month', cur: new Date(), recs: [], master: { hospitals: [], professors: [], users: [], products: [], holidays: [] } };
+const S = { token: null, user: null, tab: 'cal', view: 'month', cur: new Date(), sel: '', mmode: (() => { try { return localStorage.getItem('yj_mmode') || 'dot'; } catch (e) { return 'dot'; } })(), recs: [], master: { hospitals: [], professors: [], users: [], products: [], holidays: [], categories: [] } };
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -568,7 +605,7 @@ function renderLogin() {
 function logout() { S.token = null; S.user = null; S.tab = 'cal'; S.view = 'month'; S.cur = new Date(); S.histQ = null; S.recs = []; S.cache = {}; S.fresh = {}; try { localStorage.removeItem('yj_token'); localStorage.removeItem('yj_boot'); } catch (e) {} document.querySelectorAll('.ov').forEach(o => o.remove()); renderLogin(); }
 
 /* ---------- 메인 ---------- */
-function setMaster(m) { S.master = Object.assign({ hospitals: [], professors: [], users: [], products: [], holidays: [] }, m || {}); }
+function setMaster(m) { S.master = Object.assign({ hospitals: [], professors: [], users: [], products: [], holidays: [], categories: [] }, m || {}); }
 async function loadMaster() { try { setMaster(await api('masterData')); } catch (e) {} }
 async function startMain() { await loadMaster(); renderShell(); }
 function renderShell() {
@@ -614,6 +651,7 @@ function titleOf() {
 }
 function move(n) {
   const c = S.cur;
+  S.sel = '';
   S.cur = S.view === 'month' ? new Date(c.getFullYear(), c.getMonth() + n, 1) : S.view === 'week' ? addD(c, 7 * n) : new Date(c.getFullYear() + n, 0, 1);
   renderCal();
 }
@@ -645,11 +683,16 @@ async function renderCal() {
   main.innerHTML = '';
   const ctrl = h(`<div class="ctrl"><button class="btn-sm" id="td">오늘</button><button class="btn-sm" id="pv">◀</button><span class="ttl">${titleOf()}</span><button class="btn-sm" id="nx">▶</button>
     <div class="seg"><button data-v="week">주</button><button data-v="month">월</button><button data-v="year">년</button></div></div>`);
-  $('#td', ctrl).onclick = () => { S.cur = new Date(); renderCal(); };
+  if (S.view === 'month') {
+    const tg = h(`<button class="btn-sm mt">${S.mmode === 'text' ? '● 점으로 보기' : '가 글자로 보기'}</button>`);
+    tg.onclick = () => { S.mmode = S.mmode === 'text' ? 'dot' : 'text'; try { localStorage.setItem('yj_mmode', S.mmode); } catch (e) {} renderCal(); };
+    ctrl.append(tg);
+  }
+  $('#td', ctrl).onclick = () => { S.cur = new Date(); S.sel = ymd(new Date()); renderCal(); };
   $('#pv', ctrl).onclick = () => move(-1); $('#nx', ctrl).onclick = () => move(1);
   ctrl.querySelectorAll('.seg button').forEach(b => { if (b.dataset.v === S.view) b.classList.add('on'); b.onclick = () => { S.view = b.dataset.v; renderCal(); }; });
   main.append(ctrl);
-  if (S.master.users.length) { const lg = h('<div class="legend"></div>'); S.master.users.forEach(u => { const s = h('<span></span>'); s.textContent = u; s.style.background = colorOf(u); lg.append(s); }); main.append(lg); }
+  if (S.master.users.length) { const lg = h('<div class="legend"></div>'); S.master.users.forEach(u => { const s = h('<span></span>'); s.textContent = `${ini(u)} ${u}`; s.style.background = colorOf(u); lg.append(s); }); main.append(lg); }
   const box = h('<div id="calbox"></div>'); main.append(box);
   const seq = ++calSeq, [s, e] = rangeOf(), k = rangeKey(s, e);
   const draw = () => { box.innerHTML = ''; box.append(calView()); };
@@ -672,26 +715,56 @@ const HOLI = {};
 '2027|01-01 신정|02-06 설날 연휴|02-07 설날|02-08 설날 연휴|02-09 대체공휴일|03-01 삼일절|05-01 노동절|05-03 대체공휴일|05-05 어린이날|05-13 부처님오신날|06-06 현충일|07-17 제헌절|07-19 대체공휴일|08-15 광복절|08-16 대체공휴일|09-14 추석 연휴|09-15 추석|09-16 추석 연휴|10-03 개천절|10-04 대체공휴일|10-09 한글날|10-11 대체공휴일|12-25 성탄절|12-27 대체공휴일'.split('|').slice(1).forEach(x => { HOLI['2027-' + x.slice(0, 5)] = x.slice(6); });
 const holidayOf = k => { const c = (S.master.holidays || []).filter(x => x.date === k).map(x => x.name); return [...new Set([HOLI[k], ...c].filter(Boolean))].join('·'); };
 const dayCls = (d, k) => (d.getDay() === 0 || holidayOf(k)) ? 'sun' : d.getDay() === 6 ? 'sat' : '';
-function chipText(r) { return `${r.author} ${r.hospital || r.content.split('\n')[0] || (r.products || [])[0] || ''}`; }
+const ini = name => `[${String(name || '?').charAt(0)}]`;
+const CATS = () => (S.master.categories && S.master.categories.length) ? S.master.categories : ['영업', '납품'];
+function chipText(r) { return `${ini(r.author)} ${[...(r.products || []), r.hospital].filter(Boolean).join(' ') || r.content.split('\n')[0] || r.category || ''}`; }
+function ensureSel() {
+  const [s, e] = rangeOf(), first = new Date(S.cur.getFullYear(), S.cur.getMonth(), 1), last = new Date(S.cur.getFullYear(), S.cur.getMonth() + 1, 0);
+  if (S.sel && S.sel >= ymd(first) && S.sel <= ymd(last)) return;
+  const t = ymd(new Date());
+  S.sel = (t >= ymd(first) && t <= ymd(last)) ? t : ymd(first);
+}
+/* 월 보기: 네이버 캘린더처럼 날짜를 누르면 아래(넓은 화면은 오른쪽)에 그날 기록이 나옴 */
 function monthView() {
-  const g = h('<div class="month"></div>'), m = byDate(), [s] = rangeOf(), today = ymd(new Date()), mon = S.cur.getMonth();
+  ensureSel();
+  const dot = S.mmode !== 'text';
+  const wrap = h(`<div class="mwrap"></div>`);
+  const g = h(`<div class="month ${dot ? 'mdot' : 'mtext'}"></div>`), m = byDate(), [s] = rangeOf(), today = ymd(new Date()), mon = S.cur.getMonth();
   DOW.forEach((d, i) => g.append(h(`<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`)));
   const narrow = innerWidth < 640, max = narrow ? 2 : 3;
   for (let i = 0; i < 42; i++) {
-    const d = addD(s, i), k = ymd(d), list = m[k] || [];
-    const hol = holidayOf(k);
-    const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === today ? ' today' : ''}${hol ? ' holi' : ''}"><div class="dtop"><span class="dn ${dayCls(d, k)}">${d.getDate()}</span>${hol ? `<span class="hol">${esc(hol)}</span>` : ''}</div></div>`);
-    list.slice(0, max).forEach(r => { const ch = h('<div class="chip"></div>'); ch.textContent = narrow ? (r.hospital || r.author) : chipText(r); ch.style.background = colorOf(r.author); c.append(ch); });
-    if (list.length > max) c.append(h(`<div class="more">+${list.length - max}건 더</div>`));
-    c.onclick = () => openDay(k);
+    const d = addD(s, i), k = ymd(d), list = m[k] || [], hol = holidayOf(k);
+    const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === today ? ' today' : ''}${hol ? ' holi' : ''}${k === S.sel ? ' sel' : ''}"><div class="dtop"><span class="dn ${dayCls(d, k)}">${d.getDate()}</span>${hol ? `<span class="hol">${esc(hol)}</span>` : ''}</div></div>`);
+    if (dot) {
+      if (list.length) {
+        const dots = h('<div class="dots"></div>');
+        list.slice(0, 5).forEach(r => { const x = h('<i></i>'); x.style.background = colorOf(r.author); dots.append(x); });
+        if (list.length > 5) dots.append(h(`<b>+${list.length - 5}</b>`));
+        c.append(dots);
+      }
+    } else {
+      list.slice(0, max).forEach(r => { const ch = h('<div class="chip"></div>'); ch.textContent = chipText(r); ch.style.background = colorOf(r.author); c.append(ch); });
+      if (list.length > max) c.append(h(`<div class="more">+${list.length - max}건 더</div>`));
+    }
+    c.onclick = () => {
+      if (d.getMonth() !== mon) { S.cur = new Date(d.getFullYear(), d.getMonth(), 1); S.sel = k; renderCal(); return; }
+      S.sel = k; redrawCal();
+    };
     g.append(c);
   }
-  return g;
+  const hol = holidayOf(S.sel), list = m[S.sel] || [];
+  const panel = h(`<div class="dpanel"><div class="dph"><div><b>${esc(fmtD(S.sel))}</b>${hol ? ` <span class="hol" style="font-size:14px">${esc(hol)}</span>` : ''}<div class="muted">${list.length ? `기록 ${list.length}건` : '기록 없음'}</div></div><span class="sp"></span><button class="btn-pri">＋ 기록 쓰기</button></div><div class="dpl"></div></div>`);
+  $('button', panel).onclick = () => openRecord({ date: S.sel });
+  if (!list.length) $('.dpl', panel).append(h('<div class="empty" style="padding:18px 0">이 날의 기록이 없습니다</div>'));
+  list.forEach(r => $('.dpl', panel).append(recCard(r)));
+  wrap.append(g, panel);
+  return wrap;
 }
 function recCard(r, showDate) {
-  const c = h(`<div class="rc"><div class="l1"></div><div class="l2"></div></div>`);
+  const c = h(`<div class="rc"><div class="l1"></div><div class="l3"></div><div class="l2"></div></div>`);
   c.style.borderLeftColor = colorOf(r.author);
-  $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${esc(r.author)} · ${esc([r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ') || '(병원 미입력)')}${r.photos.length ? ' 📷' + r.photos.length : ''}`;
+  $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${r.category ? `<span class="cat">${esc(r.category)}</span>` : ''}${(r.products || []).map(p => `<b class="prd">${esc(p)}</b>`).join(' ')}${r.photos.length ? ' <span class="muted">📷' + r.photos.length + '</span>' : ''}`;
+  $('.l3', c).textContent = [r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ') || '(병원 미입력)';
   $('.l2', c).textContent = r.content || '';
   c.onclick = () => openRecord(r);
   return c;
@@ -722,7 +795,7 @@ function yearView() {
       const k = ymd(new Date(y, mo, d)), c = (m[k] || []).length;
       const dd = new Date(y, mo, d), hol = holidayOf(k);
       const el = h(`<div class="${c >= 4 ? 'h3' : c >= 2 ? 'h2' : c ? 'h1' : ''} ${dayCls(dd, k)}" title="${hol ? esc(hol) + ' · ' : ''}${c}건">${d}</div>`);
-      el.onclick = () => openDay(k); g.append(el);
+      el.onclick = () => { S.view = 'month'; S.cur = new Date(y, mo, 1); S.sel = k; renderCal(); }; g.append(el);
     }
     wrap.append(box);
   }
@@ -760,9 +833,11 @@ function pickRow(items, active, onPick, max = 14) {
 function openRecord(rec, after) {
   const cur = Object.assign({ id: '', date: ymd(new Date()), products: [], author: S.user.id, hospital: '', dept: '', professor: '', content: '', photos: [] }, rec);
   cur.products = [...(cur.products || [])];
+  if (!cur.id && !cur.category) cur.category = CATS()[0];
   const editable = !cur.id || cur.author === S.user.id || isMaster();
   const body = h(`<div>
     <label class="f">날짜</label><input type="date" name="date" style="max-width:260px">
+    <label class="f">구분</label><div class="pick" id="cat"></div>
     <label class="f">제품 <span class="muted" style="font-weight:400">(눌러서 선택 · 여러 개 가능)</span></label><div class="pick" id="prd"></div>
     <div id="qs"><label class="f">🔍 교수 이름으로 바로 찾기</label><input id="qsi" placeholder="교수 이름을 입력하면 병원·진료과까지 한 번에 채워져요" autocomplete="off"><div id="qsr"></div></div>
     <label class="f">병원명</label><input name="hospital" placeholder="예) 서울대병원" autocomplete="off"><div id="pkH"></div>
@@ -780,6 +855,24 @@ function openRecord(rec, after) {
   const setSt = (t, cls) => { st.textContent = t; st.className = 'st ' + (cls || ''); };
   setSt(editable ? (cur.id ? '입력하면 자동으로 저장됩니다' : '입력을 시작하면 자동 저장됩니다') : '다른 사람의 기록이라 읽기만 가능합니다');
 
+  /* 구분: 영업 / 납품 … (하나만 선택, 추가 가능) */
+  function drawCats() {
+    const box = $('#cat', body); box.innerHTML = '';
+    if (!editable) { const b = h('<button type="button" class="on"></button>'); b.textContent = cur.category || '없음'; box.append(b); return; }
+    [...new Set([...CATS(), cur.category].filter(Boolean))].forEach(n => {
+      const b = h('<button type="button"></button>'); b.textContent = n; b.classList.toggle('on', cur.category === n);
+      b.onclick = () => { cur.category = cur.category === n ? '' : n; drawCats(); changed(); };
+      box.append(b);
+    });
+    const add = h('<button type="button" class="add">＋ 새 구분</button>');
+    add.onclick = () => {
+      const w = h('<span style="display:inline-flex;gap:6px"><input placeholder="예) A/S" style="width:150px;min-height:42px"><button type="button" class="btn-pri btn-sm">추가</button></span>');
+      add.replaceWith(w); const inp = $('input', w); inp.focus();
+      const ok = () => { const v = inp.value.trim(); if (v) { if (!S.master.categories.length) S.master.categories = ['영업', '납품']; if (!S.master.categories.includes(v)) S.master.categories.push(v); cur.category = v; changed(); } drawCats(); };
+      $('button', w).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+    };
+    box.append(add);
+  }
   /* 제품: 한 번 입력하면 다음부터 버튼으로 선택 */
   function drawProducts() {
     const box = $('#prd', body); box.innerHTML = '';
@@ -861,11 +954,11 @@ function openRecord(rec, after) {
     if (n === 'professor') { const P = findProf(V('hospital'), V('professor')); if (P && P.dept && !V('dept')) F('dept').value = P.dept; }
     drawPickers(); refreshLinks();
   }));
-  drawProducts(); drawPickers(); refreshLinks();
+  drawCats(); drawProducts(); drawPickers(); refreshLinks();
 
   /* 자동 저장 */
   let dirty = false, saving = null, timer = null;
-  const collect = () => ({ id: cur.id, date: F('date').value, products: cur.products.slice(), hospital: F('hospital').value, dept: F('dept').value, professor: F('professor').value, content: F('content').value });
+  const collect = () => ({ id: cur.id, date: F('date').value, category: cur.category || '', products: cur.products.slice(), hospital: F('hospital').value, dept: F('dept').value, professor: F('professor').value, content: F('content').value });
   function changed() { if (!editable) return; dirty = true; setSt('입력 중…'); clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 1200); }
   async function save(force) {
     clearTimeout(timer);
@@ -1041,8 +1134,8 @@ function editProf(p, after) {
 const fmtS = s => { const d = pd(s); return `${String(d.getFullYear()).slice(2)}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${DOW[d.getDay()]})`; };
 const countBy = (arr, fn) => { const m = {}; arr.forEach(x => [].concat(fn(x)).forEach(k => { if (k) m[k] = (m[k] || 0) + 1; })); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
 function histItem(r, after) {
-  const c = h(`<div class="hi"><div class="hd"><b>${esc(fmtS(r.date))}</b><span class="who2"></span>${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div><div class="hc"></div></div>`);
-  const w = $('.who2', c); w.textContent = r.author; w.style.background = colorOf(r.author);
+  const c = h(`<div class="hi"><div class="hd"><b>${esc(fmtS(r.date))}</b><span class="who2"></span>${r.category ? `<span class="cat">${esc(r.category)}</span>` : ''}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div><div class="hc"></div></div>`);
+  const w = $('.who2', c); w.textContent = ini(r.author) + ' ' + r.author; w.style.background = colorOf(r.author);
   $('.hc', c).textContent = r.content || '(내용 없음)';
   c.onclick = () => openRecord(r, after);
   return c;
@@ -1056,6 +1149,7 @@ async function fillHist(box, q) {
   box.append(h(`<div class="stats">
     <div><span class="muted">전체 기록</span><b>${list.length}건</b></div>
     <div><span class="muted">기간</span><b style="font-size:16px">${esc(fmtS(list[0].date))} ~ ${esc(fmtS(list[list.length - 1].date))}</b></div>
+    <div><span class="muted">구분별</span><b style="font-size:15px;line-height:1.6">${countBy(list, r => r.category || '미지정').map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
     <div><span class="muted">작성자별</span><b style="font-size:15px;line-height:1.6">${countBy(list, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
     ${prods.length ? `<div><span class="muted">제품별</span><b style="font-size:15px;line-height:1.6">${prods.slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}</div>`));
   const tree = {};
@@ -1139,6 +1233,14 @@ async function renderAdmin() {
   };
   $('#pa', pr).onclick = async () => { try { setMaster(await api('addProduct', { name: $('#pn', pr).value })); $('#pn', pr).value = ''; drawP(); } catch (e) { toast(e.message); } };
   drawP();
+  /* 구분 */
+  const ca = h(`<div class="card"><h3>🏷️ 구분 목록</h3><p class="muted">기록의 '구분' 버튼입니다 (예: 영업, 납품). 기록 화면의 '＋ 새 구분'으로도 추가됩니다.</p><div class="pick" id="cl"></div><div class="bar" style="margin-top:10px"><input id="cn" placeholder="새 구분 (예: A/S)"><button class="btn-pri" id="cad">추가</button></div></div>`);
+  const drawC = () => {
+    const box = $('#cl', ca); box.innerHTML = '';
+    CATS().forEach(n => { const b = h('<button type="button"></button>'); b.textContent = n + '  ✕'; b.title = '눌러서 삭제'; b.onclick = async () => { if (!confirm(`'${n}' 구분을 목록에서 삭제할까요?`)) return; try { setMaster(await api('deleteCategory', { name: n })); drawC(); } catch (e) { toast(e.message); } }; box.append(b); });
+  };
+  $('#cad', ca).onclick = async () => { try { setMaster(await api('addCategory', { name: $('#cn', ca).value })); $('#cn', ca).value = ''; drawC(); } catch (e) { toast(e.message); } };
+  drawC();
   /* 공휴일 */
   const ho = h(`<div class="card"><h3>📅 공휴일 추가</h3><p class="muted">2025~2027년 법정 공휴일·대체공휴일은 이미 들어 있습니다. 임시공휴일이나 2028년 이후 공휴일만 여기서 추가하세요.</p><div class="bar"><input type="date" id="hdt" style="max-width:200px"><input id="hnm" placeholder="이름 (예: 임시공휴일)"><button class="btn-pri" id="hadd">추가</button></div><div id="hl"></div></div>`);
   const drawH = () => {
@@ -1151,7 +1253,7 @@ async function renderAdmin() {
   };
   $('#hadd', ho).onclick = async () => { try { setMaster(await api('addHoliday', { date: $('#hdt', ho).value, name: $('#hnm', ho).value })); $('#hnm', ho).value = ''; drawH(); S.cache = {}; } catch (e) { toast(e.message); } };
   drawH();
-  main.append(add, h('<h3>계정 목록</h3>'), tb, pr, ho, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
+  main.append(add, h('<h3>계정 목록</h3>'), tb, pr, ca, ho, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
 }
 
 /* ---------- 시작 ---------- */
