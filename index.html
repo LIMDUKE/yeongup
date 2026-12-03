@@ -1591,7 +1591,7 @@ function openRecord(rec, after) {
   const body = h(`<div>
     <div id="stBar" class="stwrap"></div>
     <div class="dates"><div><label class="f">날짜</label><input type="date" name="date"></div>
-      <div><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="tmP"></div></div>
+      <div id="tmW"><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="tmP"></div></div>
       <div id="endW"><label class="f">종료일 <span class="muted" style="font-weight:400">(여러 날이면)</span></label><input type="date" name="endDate"></div></div>
     <div id="who"></div>
     <div id="salesTxt">
@@ -1650,6 +1650,7 @@ function openRecord(rec, after) {
       $('#salesTxt', body).style.display = isSales(cat) ? '' : 'none';
       $('#otherTxt', body).style.display = isSales(cat) ? 'none' : '';
       $('#endW', body).style.display = isEv(cat) ? '' : 'none';
+      $('#tmW', body).style.display = isEv(cat) ? 'none' : '';  /* 여러 날 일정은 일 단위라 시간 없음 */
       drawStatus();
       if (!isSales(cat) && !F('memo').value && (F('plan').value || F('content').value)) F('memo').value = [F('plan').value, F('content').value].filter(Boolean).join('\n');
       if (cur.id) drawStatus();
@@ -1665,7 +1666,7 @@ function openRecord(rec, after) {
   const collect = () => {
     who.sync();
     const sales = isSales(cur.category);
-    return { id: cur.id, date: F('date').value, time: cur.time || '', endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
+    return { id: cur.id, date: F('date').value, time: isEv(cur.category) ? '' : (cur.time || ''), endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
       category: cur.category, products: cur.products.slice(), hospital: cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : cur.dept,
       attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
       professor: cur.professor, patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
@@ -2389,9 +2390,9 @@ const GUIDE = [
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['<b>날짜</b> 옆 <b>시간</b> 칸을 누르면 오전 8시~오후 6시 목록이 나와요(휴대폰은 돌려서 고르기). 시간을 고르면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. 몰라도 "선택 안 함"으로 두면 돼요', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    steps: ['<b>날짜</b> 옆 <b>시간</b> 칸을 누르면 오전 8시~오후 6시 목록이 나와요(휴대폰은 돌려서 고르기). 시간을 고르면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. 몰라도 "선택 안 함"으로 두면 돼요. (대분류 <b>일정</b>은 시작일·종료일만 있고 시간은 없어요)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
     extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th></tr>
-      <tr><td>날짜·시간</td><td colspan="5">모든 대분류 공통 (시간은 선택)</td></tr>
+      <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>시작일 + 종료일 (시간 없음)</td></tr>
       <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td></tr>
       <tr><td>병원</td><td>○</td><td>○</td><td>○</td><td>○</td><td>－</td></tr>
       <tr><td>진료과</td><td>○</td><td>－</td><td>○</td><td>○</td><td>여러 개</td></tr>
