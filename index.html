@@ -795,7 +795,7 @@ function makeCore(rawStore, env) {
 <script>
 /* ===== 체험 모드 (API_URL 이 비어 있을 때만 사용) ===== */
 const Demo = (() => {
-  const KEY = 'yj_demo_v4';
+  const KEY = 'yj_demo_v5';
   let db, photos = {};
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!db) db = {};
@@ -833,7 +833,7 @@ const Demo = (() => {
     const e1 = new Date(Date.now() + 7 * 864e5), e2 = new Date(Date.now() + 9 * 864e5), f = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     core.handle({ action: 'saveRecord', token: t, record: { date: f(e1), endDate: f(e2), category: '일정', title: '추계학술대회', place: '코엑스', dept: ['비뇨의학과', '재활의학과'], content: '부스 운영' } });
     core.handle({ action: 'saveTodo', token: t, todo: { title: '홍길동 교수님께 신제품 카탈로그 전달', category: '영업', hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', due: ymd2, dueLabel: '날짜 지정' } });
-    core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', delivPlace: '본관 지하 1층 물류팀', delivMethod: '오전 10시~12시 사이 납품\n경비실에 먼저 연락', delivDocs: '1. https://www.example.com 접속 → 로그인\n2. 납품명세서 출력', delivItemDocs: { '샘플제품': '거래명세서 2부 + LOT 번호 기재' } } });
+    core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', delivPlace: '본관 지하 1층 물류팀', delivMethod: '오전 10시~12시 사이 납품\n경비실에 먼저 연락', delivDocs: '1. https://www.example.com 접속 → 로그인\n2. 납품명세서 출력', delivItemDocs: { '샘플제품': '거래명세서 2부 + LOT 번호 기재', '납품방법::샘플제품': '수술실 앞 물품 담당자에게 직접 전달' } } });
   }
   return {
     handle: body => core.handle(body),
@@ -1330,19 +1330,19 @@ function whoFields(cur, editable, changed, opts = {}) {
       if (H0) {
         const box = h(`<div class="dvbox"><div class="dvh">📦 ${esc(hn)} 납품 정보</div></div>`);
         if (H0.delivPlace) box.append(h(`<div><b>📍 납품 장소</b> ${esc(H0.delivPlace)}</div>`));
-        if (H0.delivMethod) { const m = h('<div class="clip"></div>'); m.textContent = '🚚 ' + H0.delivMethod; box.append(m); }
-        const idocs = H0.delivItemDocs || {};
-        (cur.products || []).forEach(it => {
-          const nPh = (H0.delivPhotos || []).filter(p => p.item === it).length;
-          if (idocs[it] || nPh) {
-            const d = h('<div class="idoc"></div>');
-            const t = h('<div class="clip"></div>'); t.textContent = idocs[it] || '';
-            d.append(h(`<b>📄 ${esc(it)} 서류</b>${nPh ? ` <span class="muted">· 사진 ${nPh}장</span>` : ''}`), t);
-            d.onclick = () => openDeliv(hn, it); box.append(d);
-          } else box.append(h(`<div class="muted">📄 ${esc(it)}: 아이템별 서류 안내가 아직 없어요</div>`));
-        });
-        if (H0.delivDocs) { const d = h('<div class="idoc"></div>'), t = h('<div class="clip"></div>'); t.textContent = H0.delivDocs; d.append(h('<b>📄 공통 서류</b>'), t); d.onclick = () => openDeliv(hn); box.append(d); }
-        if (!H0.delivPlace && !H0.delivMethod && !H0.delivDocs && !Object.keys(idocs).length) box.append(h('<div class="muted">아직 등록된 납품 정보가 없어요.</div>'));
+        const { docs: dd, meth: mm } = splitDeliv(H0);
+        const block = (label, it) => {
+          const nPh = (H0.delivPhotos || []).filter(p => (p.item || '') === it).length;
+          if (!(dd[it] || '').trim() && !(mm[it] || '').trim() && !nPh) return false;
+          const d = h('<div class="idoc"></div>');
+          d.append(h(`<b>${label}</b>${nPh ? ` <span class="muted">· 사진 ${nPh}장</span>` : ''}`));
+          if ((dd[it] || '').trim()) { const t = h('<div class="clip"></div>'); t.textContent = '📄 ' + dd[it]; d.append(t); }
+          if ((mm[it] || '').trim()) { const t = h('<div class="clip"></div>'); t.textContent = '🚚 ' + mm[it]; d.append(t); }
+          d.onclick = () => openDeliv(hn, it); box.append(d); return true;
+        };
+        (cur.products || []).forEach(it => { if (!block(`📦 ${esc(it)}`, it)) box.append(h(`<div class="muted">📦 ${esc(it)}: 아이템별 안내가 아직 없어요</div>`)); });
+        const hasCommon = block('📦 공통', '');
+        if (!H0.delivPlace && !hasCommon && !Object.keys(H0.delivItemDocs || {}).length) box.append(h('<div class="muted">아직 등록된 납품 정보가 없어요.</div>'));
         const b = h('<button type="button" class="btn-sm" style="margin-top:8px">📦 납품 정보 전체 보기 · 수정</button>'); b.onclick = () => openDeliv(hn, (cur.products || [])[0]); box.append(b);
         dv.append(box);
       }
@@ -1862,6 +1862,12 @@ function editPatient(p, after) {
 }
 
 /* ---------- 납품 정보 ---------- */
+const MK = '납품방법::';
+function splitDeliv(x) {
+  const docs = { '': x.delivDocs || '' }, meth = { '': x.delivMethod || '' };
+  Object.entries(x.delivItemDocs || {}).forEach(([k, v]) => { if (k.startsWith(MK)) meth[k.slice(MK.length)] = v; else docs[k] = v; });
+  return { docs, meth };
+}
 const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 function renderDeliv() {
   const main = $('#main'); main.innerHTML = '';
@@ -1876,8 +1882,8 @@ function renderDeliv() {
     if (!hs.length) list.append(h('<div class="empty">병원이 없습니다</div>'));
     hs.forEach(x => {
       const c = h(`<div class="card dcard"><h3><span>📦 ${esc(x.name)}</span><span class="sp"></span><button class="btn-sm">열기</button></h3><div class="muted"></div></div>`);
-      const itemN = Object.keys(x.delivItemDocs || {});
-      $('.muted', c).textContent = has(x) ? [x.delivPlace && '📍 ' + x.delivPlace, itemN.length && '📄 아이템별 서류: ' + itemN.join(', '), (x.delivPhotos || []).length && '🖼 사진 ' + x.delivPhotos.length + '장'].filter(Boolean).join(' · ') || '정보 있음' : '아직 납품 정보 없음';
+      const itemN = [...new Set(Object.keys(x.delivItemDocs || {}).map(k => k.startsWith(MK) ? k.slice(MK.length) : k))];
+      $('.muted', c).textContent = has(x) ? [x.delivPlace && '📍 ' + x.delivPlace, itemN.length && '📦 아이템별 안내: ' + itemN.join(', '), (x.delivPhotos || []).length && '🖼 사진 ' + x.delivPhotos.length + '장'].filter(Boolean).join(' · ') || '정보 있음' : '아직 납품 정보 없음';
       c.onclick = () => openDeliv(x.name);
       list.append(c);
     });
@@ -1890,52 +1896,57 @@ function openDeliv(name, startItem) {
   const body = h(`<div>
     <label class="f">📍 납품 장소</label><input name="delivPlace" placeholder="예) 본관 지하 1층 물류팀 / 담당자 연락처">
     <label class="f">📝 메모 <span class="muted" style="font-weight:400">(직원 누구나 자유롭게)</span></label><textarea name="delivMemo" style="min-height:90px" placeholder="예) 오전 10시 이전 납품 불가, 경비실에 먼저 연락"></textarea>
-    <label class="f">🚚 납품 방법</label><textarea name="delivMethod" style="min-height:110px"></textarea>
     <div class="docsec">
-      <label class="f" style="margin-top:4px">📄 납품 서류 준비 · 작성 방법</label>
-      <p class="muted" style="margin:0 0 6px">아이템마다 서류가 다르면 아이템 버튼을 눌러 따로 적어 주세요. <b>●</b> 표시는 내용이 적혀 있는 아이템입니다.</p>
+      <label class="f" style="margin-top:4px">📦 아이템별 납품 안내</label>
+      <p class="muted" style="margin:0 0 6px">아이템마다 서류나 납품 방법이 다르면 아이템 버튼을 눌러 따로 적어 주세요. <b>●</b> 표시는 내용이 적혀 있는 아이템입니다.</p>
       <div class="pick" id="docTabs"></div>
       <div id="docFor" class="docfor"></div>
-      <textarea name="docText" style="min-height:130px"></textarea>
+      <label class="f">📄 납품 서류 준비 · 작성 방법</label>
+      <textarea name="docText" style="min-height:120px"></textarea>
       <div class="links" id="dlinks"></div>
+      <label class="f">🚚 납품 방법</label>
+      <textarea name="methText" style="min-height:110px"></textarea>
       <label class="f">🖼 사진 <span id="phFor" class="muted" style="font-weight:400"></span></label><div id="dph" class="dph2"></div>
     </div>
     <div id="drec"></div>
   </div>`);
-  const keys = ['delivPlace', 'delivMemo', 'delivMethod'], init = {};
+  const keys = ['delivPlace', 'delivMemo'], init = {};
   keys.forEach(k => { $(`[name=${k}]`, body).value = x[k] || ''; init[k] = x[k] || ''; });
   /* 서류: '' = 공통, 그 외 = 아이템별 */
-  const docs = Object.assign({ '': x.delivDocs || '' }, x.delivItemDocs || {});
-  const docsInit = JSON.stringify(docs);
+  const { docs, meth } = splitDeliv(x);
+  const docsInit = JSON.stringify([docs, meth]);
   let tab = startItem && startItem !== '웰스펙트' ? startItem : '';
-  const TA = $('[name=docText]', body);
-  const itemsAll = () => [...new Set([...(S.master.products || []), ...Object.keys(docs).filter(Boolean)])].filter(n => n !== '웰스펙트');
+  const TA = $('[name=docText]', body), TM = $('[name=methText]', body);
+  const keep = () => { docs[tab] = TA.value; meth[tab] = TM.value; };
+  const itemsAll = () => [...new Set([...(S.master.products || []), ...Object.keys(docs).filter(Boolean), ...Object.keys(meth).filter(Boolean)])].filter(n => n !== '웰스펙트');
   const drawLinks = () => { const urls = (TA.value.match(/https?:\/\/[^\s]+/g) || []); const l = $('#dlinks', body); l.innerHTML = ''; urls.forEach(u => l.append(h(`<a target="_blank" rel="noopener" href="${esc(u)}">🔗 ${esc(u.length > 40 ? u.slice(0, 40) + '…' : u)}</a>`))); };
   const drawTabs = () => {
     const box = $('#docTabs', body); box.innerHTML = '';
     const mk = (label, val) => {
-      const has = (docs[val] || '').trim() || (x.delivPhotos || []).some(p => (p.item || '') === val);
+      const has = (docs[val] || '').trim() || (meth[val] || '').trim() || (x.delivPhotos || []).some(p => (p.item || '') === val);
       const b = h('<button type="button"></button>'); b.textContent = (has ? '● ' : '') + label; b.classList.toggle('on', tab === val);
-      b.onclick = () => { docs[tab] = TA.value; tab = val; loadTab(); };
+      b.onclick = () => { keep(); tab = val; loadTab(); };
       box.append(b);
     };
     mk('공통', '');
     itemsAll().forEach(n => mk(n, n));
     const add = h('<button type="button" class="add">＋ 새 아이템</button>');
     add.onclick = () => addChipInput(add, '아이템 이름', v => {
-      if (v) { if (!S.master.products.includes(v)) { S.master.products.push(v); api('addProduct', { name: v }).catch(() => {}); } docs[tab] = TA.value; tab = v; }
+      if (v) { if (!S.master.products.includes(v)) { S.master.products.push(v); api('addProduct', { name: v }).catch(() => {}); } keep(); tab = v; }
       loadTab();
     });
     box.append(add);
   };
   const loadTab = () => {
-    TA.value = docs[tab] || '';
+    TA.value = docs[tab] || ''; TM.value = meth[tab] || '';
+    TM.placeholder = tab ? `${tab} 납품 방법\n예) 수술실 앞 물품 담당자에게 직접 전달, 냉장 보관` : '모든 아이템에 공통인 납품 방법\n예) 오전 10시~12시 사이 납품, 경비실에 먼저 연락';
     TA.placeholder = tab ? `${tab} 납품할 때 준비할 서류, 작성 방법\n예) 거래명세서 2부, 납품확인서에 LOT 기재\n사이트 주소를 적으면 바로 누를 수 있는 링크가 돼요` : '모든 아이템에 공통으로 필요한 서류\n예) 1. https://… 접속 → 로그인\n2. 납품명세서 메뉴 → …';
-    $('#docFor', body).innerHTML = tab ? `<b>${esc(tab)}</b> 전용 서류` : '<b>공통</b> 서류 (모든 아이템)';
+    $('#docFor', body).innerHTML = tab ? `지금 보는 곳: <b>${esc(tab)}</b> 전용` : '지금 보는 곳: <b>공통</b> (모든 아이템)';
     $('#phFor', body).textContent = tab ? `— ${tab}` : '— 공통';
     drawTabs(); drawLinks(); drawPh();
   };
   TA.addEventListener('input', () => { docs[tab] = TA.value; drawLinks(); });
+  TM.addEventListener('input', () => { meth[tab] = TM.value; });
   const foot = h('<div class="mf"><span class="st"></span><button class="btn-pri">저장하고 닫기</button></div>');
   const setSt = (t, cls) => { const s = $('.st', foot); s.textContent = t; s.className = 'st ' + (cls || ''); };
   const ensure = async () => { if (!findHosp(name)) { await api('saveHospital', { hospital: { name } }); await loadMaster(); } };
@@ -1973,12 +1984,12 @@ function openDeliv(name, startItem) {
   const m = modal({
     title: `📦 ${name} 납품 정보`, body, foot, wide: true,
     onClose: async () => {
-      docs[tab] = TA.value;
-      const v = {}; let ch = JSON.stringify(docs) !== docsInit;
+      keep();
+      const v = {}; let ch = JSON.stringify([docs, meth]) !== docsInit;
       keys.forEach(k => { v[k] = $(`[name=${k}]`, body).value; if (v[k] !== init[k]) ch = true; });
       if (!ch) return;
-      v.delivDocs = docs[''] || '';
-      v.delivItemDocs = {}; Object.keys(docs).forEach(k => { if (k) v.delivItemDocs[k] = docs[k]; });
+      v.delivDocs = docs[''] || ''; v.delivMethod = meth[''] || '';
+      v.delivItemDocs = {}; Object.keys(docs).forEach(k => { if (k) v.delivItemDocs[k] = docs[k]; }); Object.keys(meth).forEach(k => { if (k) v.delivItemDocs[MK + k] = meth[k]; });
       try { await api('saveHospital', { hospital: Object.assign({ name }, v) }); await loadMaster(); toast('납품 정보가 저장되었습니다'); if (S.tab === 'deliv') renderDeliv(); }
       catch (e) { if (!confirm('저장에 실패했습니다: ' + e.message + '\n그래도 닫을까요?')) return false; }
     }
