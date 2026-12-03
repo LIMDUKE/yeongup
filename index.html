@@ -149,6 +149,10 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .dp img{width:120px;height:90px;object-fit:cover;border-radius:6px;cursor:zoom-in;background:#eee}
 .dp .dpr{flex:1;display:flex;flex-direction:column;gap:6px}
 .dp .dpb{display:flex;gap:6px}
+.idoc{margin-top:8px;padding:8px 10px;background:#fff;border:1px solid #f3d3b2;border-radius:8px;cursor:pointer}
+.idoc:hover{background:#fffaf4}
+.docsec{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe}
+.docfor{margin:10px 0 6px;font-size:15px;color:#b4570b}
 .dcard{cursor:pointer}.dcard:hover{background:#fbfcff}
 .dept.pt{background:#e9f7f0}
 .cnt.mv{background:#9aa3b5 !important}
@@ -231,7 +235,7 @@ var TABLES = {
   records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
     ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시'],
-    ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진']] },
+    ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진'],['delivItemDocs','아이템별서류']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
   products: { sheet: '제품', cols: [['name','제품'],['createdBy','등록자'],['created','등록일시']] },
   holidays: { sheet: '공휴일추가', cols: [['date','날짜'],['name','이름']] },
@@ -242,6 +246,7 @@ var TABLES = {
 };
 var BASE_CATS = ['영업', '처방전', '납품'];
 var RX_ITEM = '웰스펙트';
+var SERVER_VER = 3; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -523,7 +528,8 @@ function makeCore(rawStore, env) {
   H.masterData = function () {
     var byName = function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; };
     return {
-      hospitals: store.all('hospitals').map(function (h) { var x = strip(h); x.delivPhotos = parseJ(h.delivPhotos); return x; }).sort(byName),
+      ver: SERVER_VER,
+      hospitals: store.all('hospitals').map(hospX).sort(byName),
       professors: store.all('professors').map(strip).sort(byName),
       patients: store.all('patients').map(strip).sort(byName),
       users: store.all('users').filter(isActive).map(function (u) { return u.id; }),
@@ -532,13 +538,19 @@ function makeCore(rawStore, env) {
       categories: BASE_CATS.concat(store.all('categories').map(function (x) { return x.name; }).filter(function (n) { return BASE_CATS.indexOf(n) < 0; }))
     };
   };
-  function hospOut(name) { var h = findHospital(name), x = strip(h); x.delivPhotos = parseJ(h.delivPhotos); return x; }
+  function parseO(s) { try { var o = JSON.parse(s || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  function hospX(h) { var x = strip(h); x.delivPhotos = parseJ(h.delivPhotos); x.delivItemDocs = parseO(h.delivItemDocs); return x; }
+  function hospOut(name) { return hospX(findHospital(name)); }
   H.saveHospital = function (b, me) {
     var h = b.hospital || {}, name = clean(h.name);
     if (!name) throw err('병원명을 입력해주세요');
     var d = { updatedBy: me.id, updated: env.now() };
     ['site', 'timetable', 'delivPlace'].forEach(function (k) { if (h.hasOwnProperty(k)) d[k] = clean(h[k]); });
     ['memo', 'delivMemo', 'delivMethod', 'delivDocs'].forEach(function (k) { if (h.hasOwnProperty(k)) d[k] = String(h[k] || ''); });
+    if (h.delivItemDocs && typeof h.delivItemDocs === 'object') {
+      var o = {}; Object.keys(h.delivItemDocs).forEach(function (k) { var v = String(h.delivItemDocs[k] || ''); if (clean(k) && v.trim()) o[clean(k)] = v; });
+      d.delivItemDocs = JSON.stringify(o);
+    }
     var cur = findHospital(name);
     if (cur) store.put('hospitals', cur._row, d);
     else { d.name = name; store.add('hospitals', d); }
@@ -549,7 +561,7 @@ function makeCore(rawStore, env) {
     if (!cur) throw err('병원을 찾을 수 없습니다');
     if (!b.data) throw err('사진 데이터가 없습니다');
     var fid = env.savePhoto(clean(b.fileName) || 'photo.jpg', b.data, b.mime || 'image/jpeg', env.now().slice(0, 10), { author: '납품자료', hospital: cur.name });
-    var ph = parseJ(cur.delivPhotos); ph.push({ id: fid, cap: clean(b.caption) });
+    var ph = parseJ(cur.delivPhotos); ph.push({ id: fid, cap: clean(b.caption), item: clean(b.item) });
     store.put('hospitals', cur._row, { delivPhotos: JSON.stringify(ph), updatedBy: me.id, updated: env.now() });
     return hospOut(cur.name);
   };
@@ -560,7 +572,11 @@ function makeCore(rawStore, env) {
     for (i = 0; i < ph.length; i++) if (ph[i].id === b.fileId) break;
     if (i >= ph.length) throw err('사진을 찾을 수 없습니다');
     if (b.remove) { ph.splice(i, 1); env.trashPhoto(b.fileId); }
-    else if (b.move) { var j = i + (b.move < 0 ? -1 : 1); if (j >= 0 && j < ph.length) { var x = ph[i]; ph[i] = ph[j]; ph[j] = x; } }
+    else if (b.move) {
+      var it = ph[i].item || '', j = i;
+      do { j += b.move < 0 ? -1 : 1; } while (j >= 0 && j < ph.length && (ph[j].item || '') !== it);
+      if (j >= 0 && j < ph.length) { var x = ph[i]; ph[i] = ph[j]; ph[j] = x; }
+    }
     else ph[i].cap = clean(b.caption);
     store.put('hospitals', cur._row, { delivPhotos: JSON.stringify(ph), updatedBy: me.id, updated: env.now() });
     return hospOut(cur.name);
@@ -676,6 +692,14 @@ function makeCore(rawStore, env) {
     store.put('users', u._row, { hash: hashPw(String(b.pw), salt), salt: salt });
     return true;
   };
+  H.deleteUser = function (b, me) {
+    var u = findUser(clean(b.id));
+    if (!u) throw err('사용자를 찾을 수 없습니다');
+    if (u.id === me.id) throw err('본인 계정은 삭제할 수 없습니다');
+    if (u.role === 'master' && store.all('users').filter(function (x) { return x.role === 'master'; }).length <= 1) throw err('마지막 관리자 계정은 삭제할 수 없습니다');
+    store.del('users', u._row);
+    return true;
+  };
   H.setActive = function (b, me) {
     var u = findUser(clean(b.id));
     if (!u) throw err('사용자를 찾을 수 없습니다');
@@ -687,9 +711,9 @@ function makeCore(rawStore, env) {
   var PUBLIC = { login: 1 };
   var WRITE = { changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
     saveTodo: 1, deleteTodo: 1, takeTodo: 1, saveHospital: 1, uploadHospitalPhoto: 1, updateHospitalPhoto: 1,
-    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1,
+    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1,
     addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
-  var MASTER = { deleteHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1,
+  var MASTER = { deleteHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1,
     deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
 
   function handle(b) {
@@ -706,7 +730,7 @@ function makeCore(rawStore, env) {
     }
   }
   function ensureMaster(id, pw) {
-    if (findUser(id)) return false;
+    if (findUser(id) || store.all('users').some(function (u) { return u.role === 'master'; })) return false;
     var salt = env.uuid();
     store.add('users', { id: id, hash: hashPw(pw, salt), salt: salt, role: 'master', active: 'Y', created: env.now() });
     return true;
@@ -718,7 +742,7 @@ function makeCore(rawStore, env) {
 <script>
 /* ===== 체험 모드 (API_URL 이 비어 있을 때만 사용) ===== */
 const Demo = (() => {
-  const KEY = 'yj_demo_v2';
+  const KEY = 'yj_demo_v3';
   let db, photos = {};
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!db) db = {};
@@ -754,7 +778,7 @@ const Demo = (() => {
     const tm = new Date(Date.now() + 864e5), ymd2 = `${tm.getFullYear()}-${pad(tm.getMonth() + 1)}-${pad(tm.getDate())}`;
     core.handle({ action: 'saveRecord', token: t, record: { date: ymd2, category: '처방전', hospital: '예시대학병원', dept: '비뇨의학과', patient: '김환자', rxType: '신규', content: '처방전 회수 예정' } });
     core.handle({ action: 'saveTodo', token: t, todo: { title: '홍길동 교수님께 신제품 카탈로그 전달', category: '영업', hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', due: ymd2, dueLabel: '날짜 지정' } });
-    core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', delivPlace: '본관 지하 1층 물류팀', delivMethod: '오전 10시~12시 사이 납품\n경비실에 먼저 연락', delivDocs: '1. https://www.example.com 접속 → 로그인\n2. 납품명세서 출력' } });
+    core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', delivPlace: '본관 지하 1층 물류팀', delivMethod: '오전 10시~12시 사이 납품\n경비실에 먼저 연락', delivDocs: '1. https://www.example.com 접속 → 로그인\n2. 납품명세서 출력', delivItemDocs: { '샘플제품': '거래명세서 2부 + LOT 번호 기재' } } });
   }
   return {
     handle: body => core.handle(body),
@@ -1147,11 +1171,11 @@ function whoFields(cur, editable, changed, opts = {}) {
     [...new Set([...(S.master.products || []), ...cur.products])].filter(n => n !== '웰스펙트').forEach(n => {
       const on = cur.products.includes(n), b = h('<button type="button"></button>');
       b.textContent = (on ? '✓ ' : '') + n; b.classList.toggle('on', on);
-      b.onclick = () => { const i = cur.products.indexOf(n); if (i >= 0) cur.products.splice(i, 1); else cur.products.push(n); drawItems(); changed(); };
+      b.onclick = () => { const i = cur.products.indexOf(n); if (i >= 0) cur.products.splice(i, 1); else cur.products.push(n); drawItems(); changed(); if (cur.category === '납품') refreshLinks(); };
       box.append(b);
     });
     const add = h('<button type="button" class="add">＋ 새 아이템</button>');
-    add.onclick = () => addChipInput(add, '아이템 이름', v => { if (v) { if (!S.master.products.includes(v)) S.master.products.push(v); if (!cur.products.includes(v)) cur.products.push(v); changed(); } drawItems(); });
+    add.onclick = () => addChipInput(add, '아이템 이름', v => { if (v) { if (!S.master.products.includes(v)) S.master.products.push(v); if (!cur.products.includes(v)) cur.products.push(v); changed(); } drawItems(); if (cur.category === '납품') refreshLinks(); });
     box.append(add);
   }
   function drawRx() {
@@ -1215,8 +1239,19 @@ function whoFields(cur, editable, changed, opts = {}) {
         const box = h(`<div class="dvbox"><div class="dvh">📦 ${esc(hn)} 납품 정보</div></div>`);
         if (H0.delivPlace) box.append(h(`<div><b>📍 납품 장소</b> ${esc(H0.delivPlace)}</div>`));
         if (H0.delivMethod) { const m = h('<div class="clip"></div>'); m.textContent = '🚚 ' + H0.delivMethod; box.append(m); }
-        if (!H0.delivPlace && !H0.delivMethod && !H0.delivDocs) box.append(h('<div class="muted">아직 등록된 납품 정보가 없어요.</div>'));
-        const b = h('<button type="button" class="btn-sm" style="margin-top:8px">📦 납품 정보 전체 보기 · 수정</button>'); b.onclick = () => openDeliv(hn); box.append(b);
+        const idocs = H0.delivItemDocs || {};
+        (cur.products || []).forEach(it => {
+          const nPh = (H0.delivPhotos || []).filter(p => p.item === it).length;
+          if (idocs[it] || nPh) {
+            const d = h('<div class="idoc"></div>');
+            const t = h('<div class="clip"></div>'); t.textContent = idocs[it] || '';
+            d.append(h(`<b>📄 ${esc(it)} 서류</b>${nPh ? ` <span class="muted">· 사진 ${nPh}장</span>` : ''}`), t);
+            d.onclick = () => openDeliv(hn, it); box.append(d);
+          } else box.append(h(`<div class="muted">📄 ${esc(it)}: 아이템별 서류 안내가 아직 없어요</div>`));
+        });
+        if (H0.delivDocs) { const d = h('<div class="idoc"></div>'), t = h('<div class="clip"></div>'); t.textContent = H0.delivDocs; d.append(h('<b>📄 공통 서류</b>'), t); d.onclick = () => openDeliv(hn); box.append(d); }
+        if (!H0.delivPlace && !H0.delivMethod && !H0.delivDocs && !Object.keys(idocs).length) box.append(h('<div class="muted">아직 등록된 납품 정보가 없어요.</div>'));
+        const b = h('<button type="button" class="btn-sm" style="margin-top:8px">📦 납품 정보 전체 보기 · 수정</button>'); b.onclick = () => openDeliv(hn, (cur.products || [])[0]); box.append(b);
         dv.append(box);
       }
       return;
@@ -1707,14 +1742,15 @@ function renderDeliv() {
   const bar = h(`<div class="bar"><input placeholder="🔍 병원 이름 검색"><button class="btn-pri">＋ 병원 추가</button></div>`);
   $('button', bar).onclick = () => editHosp({}, renderDeliv);
   const list = h('<div></div>');
-  const has = x => !!(x.delivPlace || x.delivMethod || x.delivDocs || x.delivMemo || (x.delivPhotos || []).length);
+  const has = x => !!(x.delivPlace || x.delivMethod || x.delivDocs || x.delivMemo || (x.delivPhotos || []).length || Object.keys(x.delivItemDocs || {}).length);
   const draw = () => {
     const q = $('input', bar).value.trim(); list.innerHTML = '';
     const hs = S.master.hospitals.filter(x => !q || x.name.includes(q)).sort((a, b) => (has(b) - has(a)) || a.name.localeCompare(b.name));
     if (!hs.length) list.append(h('<div class="empty">병원이 없습니다</div>'));
     hs.forEach(x => {
       const c = h(`<div class="card dcard"><h3><span>📦 ${esc(x.name)}</span><span class="sp"></span><button class="btn-sm">열기</button></h3><div class="muted"></div></div>`);
-      $('.muted', c).textContent = has(x) ? [x.delivPlace && '📍 ' + x.delivPlace, (x.delivPhotos || []).length && '🖼 사진 ' + x.delivPhotos.length + '장'].filter(Boolean).join(' · ') || '정보 있음' : '아직 납품 정보 없음';
+      const itemN = Object.keys(x.delivItemDocs || {});
+      $('.muted', c).textContent = has(x) ? [x.delivPlace && '📍 ' + x.delivPlace, itemN.length && '📄 아이템별 서류: ' + itemN.join(', '), (x.delivPhotos || []).length && '🖼 사진 ' + x.delivPhotos.length + '장'].filter(Boolean).join(' · ') || '정보 있음' : '아직 납품 정보 없음';
       c.onclick = () => openDeliv(x.name);
       list.append(c);
     });
@@ -1722,33 +1758,70 @@ function renderDeliv() {
   $('input', bar).oninput = draw;
   main.append(bar, list); draw();
 }
-function openDeliv(name) {
-  const x = Object.assign({ delivPhotos: [] }, findHosp(name) || { name });
+function openDeliv(name, startItem) {
+  const x = Object.assign({ delivPhotos: [], delivItemDocs: {} }, findHosp(name) || { name });
   const body = h(`<div>
     <label class="f">📍 납품 장소</label><input name="delivPlace" placeholder="예) 본관 지하 1층 물류팀 / 담당자 연락처">
     <label class="f">📝 메모 <span class="muted" style="font-weight:400">(직원 누구나 자유롭게)</span></label><textarea name="delivMemo" style="min-height:90px" placeholder="예) 오전 10시 이전 납품 불가, 경비실에 먼저 연락"></textarea>
     <label class="f">🚚 납품 방법</label><textarea name="delivMethod" style="min-height:110px"></textarea>
-    <label class="f">📄 납품 서류 작성 방법 <span class="muted" style="font-weight:400">(사이트 주소를 적으면 바로 누를 수 있는 링크가 돼요)</span></label><textarea name="delivDocs" style="min-height:110px" placeholder="1. https://… 접속 → 로그인&#10;2. 납품명세서 메뉴 → …"></textarea>
-    <div class="links" id="dlinks"></div>
-    <label class="f">🖼 사진 (화면 캡처·서류 양식 등, 순서대로)</label><div id="dph" class="dph2"></div>
+    <div class="docsec">
+      <label class="f" style="margin-top:4px">📄 납품 서류 준비 · 작성 방법</label>
+      <p class="muted" style="margin:0 0 6px">아이템마다 서류가 다르면 아이템 버튼을 눌러 따로 적어 주세요. <b>●</b> 표시는 내용이 적혀 있는 아이템입니다.</p>
+      <div class="pick" id="docTabs"></div>
+      <div id="docFor" class="docfor"></div>
+      <textarea name="docText" style="min-height:130px"></textarea>
+      <div class="links" id="dlinks"></div>
+      <label class="f">🖼 사진 <span id="phFor" class="muted" style="font-weight:400"></span></label><div id="dph" class="dph2"></div>
+    </div>
     <div id="drec"></div>
   </div>`);
-  const keys = ['delivPlace', 'delivMemo', 'delivMethod', 'delivDocs'], init = {};
+  const keys = ['delivPlace', 'delivMemo', 'delivMethod'], init = {};
   keys.forEach(k => { $(`[name=${k}]`, body).value = x[k] || ''; init[k] = x[k] || ''; });
-  const drawLinks = () => { const urls = ($(`[name=delivDocs]`, body).value.match(/https?:\/\/[^\s]+/g) || []); const l = $('#dlinks', body); l.innerHTML = ''; urls.forEach(u => l.append(h(`<a target="_blank" rel="noopener" href="${esc(u)}">🔗 ${esc(u.length > 40 ? u.slice(0, 40) + '…' : u)}</a>`))); };
-  $(`[name=delivDocs]`, body).addEventListener('input', drawLinks); drawLinks();
+  /* 서류: '' = 공통, 그 외 = 아이템별 */
+  const docs = Object.assign({ '': x.delivDocs || '' }, x.delivItemDocs || {});
+  const docsInit = JSON.stringify(docs);
+  let tab = startItem && startItem !== '웰스펙트' ? startItem : '';
+  const TA = $('[name=docText]', body);
+  const itemsAll = () => [...new Set([...(S.master.products || []), ...Object.keys(docs).filter(Boolean)])].filter(n => n !== '웰스펙트');
+  const drawLinks = () => { const urls = (TA.value.match(/https?:\/\/[^\s]+/g) || []); const l = $('#dlinks', body); l.innerHTML = ''; urls.forEach(u => l.append(h(`<a target="_blank" rel="noopener" href="${esc(u)}">🔗 ${esc(u.length > 40 ? u.slice(0, 40) + '…' : u)}</a>`))); };
+  const drawTabs = () => {
+    const box = $('#docTabs', body); box.innerHTML = '';
+    const mk = (label, val) => {
+      const has = (docs[val] || '').trim() || (x.delivPhotos || []).some(p => (p.item || '') === val);
+      const b = h('<button type="button"></button>'); b.textContent = (has ? '● ' : '') + label; b.classList.toggle('on', tab === val);
+      b.onclick = () => { docs[tab] = TA.value; tab = val; loadTab(); };
+      box.append(b);
+    };
+    mk('공통', '');
+    itemsAll().forEach(n => mk(n, n));
+    const add = h('<button type="button" class="add">＋ 새 아이템</button>');
+    add.onclick = () => addChipInput(add, '아이템 이름', v => {
+      if (v) { if (!S.master.products.includes(v)) { S.master.products.push(v); api('addProduct', { name: v }).catch(() => {}); } docs[tab] = TA.value; tab = v; }
+      loadTab();
+    });
+    box.append(add);
+  };
+  const loadTab = () => {
+    TA.value = docs[tab] || '';
+    TA.placeholder = tab ? `${tab} 납품할 때 준비할 서류, 작성 방법\n예) 거래명세서 2부, 납품확인서에 LOT 기재\n사이트 주소를 적으면 바로 누를 수 있는 링크가 돼요` : '모든 아이템에 공통으로 필요한 서류\n예) 1. https://… 접속 → 로그인\n2. 납품명세서 메뉴 → …';
+    $('#docFor', body).innerHTML = tab ? `<b>${esc(tab)}</b> 전용 서류` : '<b>공통</b> 서류 (모든 아이템)';
+    $('#phFor', body).textContent = tab ? `— ${tab}` : '— 공통';
+    drawTabs(); drawLinks(); drawPh();
+  };
+  TA.addEventListener('input', () => { docs[tab] = TA.value; drawLinks(); });
   const foot = h('<div class="mf"><span class="st"></span><button class="btn-pri">저장하고 닫기</button></div>');
   const setSt = (t, cls) => { const s = $('.st', foot); s.textContent = t; s.className = 'st ' + (cls || ''); };
   const ensure = async () => { if (!findHosp(name)) { await api('saveHospital', { hospital: { name } }); await loadMaster(); } };
-  const drawPh = () => {
+  function drawPh() {
     const box = $('#dph', body); box.innerHTML = '';
-    (x.delivPhotos || []).forEach((p, i) => {
+    const mine = (x.delivPhotos || []).filter(p => (p.item || '') === tab);
+    mine.forEach((p, i) => {
       const r = h(`<div class="dp"><span class="no">${i + 1}</span><img alt=""><div class="dpr"><input placeholder="설명 (예: 2단계 – 명세서 출력 버튼)"><div class="dpb"><button class="btn-sm" title="위로">▲</button><button class="btn-sm" title="아래로">▼</button><button class="btn-sm btn-red">삭제</button></div></div></div>`);
       $('img', r).src = photoUrl(p.id); $('img', r).onclick = () => API_URL ? window.open(photoFull(p.id), '_blank') : zoom(photoUrl(p.id));
       const ci = $('input', r); ci.value = p.cap || '';
       ci.onchange = async () => { try { Object.assign(x, await api('updateHospitalPhoto', { name, fileId: p.id, caption: ci.value })); setSt('✓ 저장됨', 'ok'); } catch (e) { toast(e.message); } };
       const [up, dn, del] = r.querySelectorAll('.dpb button');
-      const act = async o => { try { Object.assign(x, await api('updateHospitalPhoto', Object.assign({ name, fileId: p.id }, o))); drawPh(); loadMaster(); } catch (e) { toast(e.message); } };
+      const act = async o => { try { Object.assign(x, await api('updateHospitalPhoto', Object.assign({ name, fileId: p.id }, o))); drawPh(); drawTabs(); loadMaster(); } catch (e) { toast(e.message); } };
       up.onclick = () => act({ move: -1 }); dn.onclick = () => act({ move: 1 });
       del.onclick = () => { if (confirm('이 사진을 삭제할까요?')) act({ remove: true }); };
       box.append(r);
@@ -1758,13 +1831,13 @@ function openDeliv(name) {
       for (let i = 0; i < files.length; i++) {
         setSt(`사진 올리는 중… (${i + 1}/${files.length})`);
         const data = await shrink(files[i], 2000, 0.8);
-        Object.assign(x, await api('uploadHospitalPhoto', { name, fileName: (files[i].name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data }));
+        Object.assign(x, await api('uploadHospitalPhoto', { name, item: tab, fileName: (tab ? tab + '_' : '') + (files[i].name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data }));
         drawPh();
       }
-      setSt('✓ 사진 저장됨', 'ok'); loadMaster();
+      drawTabs(); setSt('✓ 사진 저장됨', 'ok'); loadMaster();
     }, e => setSt('사진 저장 실패: ' + e.message, 'bad')));
-  };
-  drawPh();
+  }
+  loadTab();
   api('history', { hospital: name, category: '납품' }).then(list => {
     const box = $('#drec', body); if (!box || !list.length) return;
     box.append(h(`<label class="f">최근 납품 기록</label>`));
@@ -1773,9 +1846,12 @@ function openDeliv(name) {
   const m = modal({
     title: `📦 ${name} 납품 정보`, body, foot, wide: true,
     onClose: async () => {
-      const v = {}; let ch = false;
+      docs[tab] = TA.value;
+      const v = {}; let ch = JSON.stringify(docs) !== docsInit;
       keys.forEach(k => { v[k] = $(`[name=${k}]`, body).value; if (v[k] !== init[k]) ch = true; });
       if (!ch) return;
+      v.delivDocs = docs[''] || '';
+      v.delivItemDocs = {}; Object.keys(docs).forEach(k => { if (k) v.delivItemDocs[k] = docs[k]; });
       try { await api('saveHospital', { hospital: Object.assign({ name }, v) }); await loadMaster(); toast('납품 정보가 저장되었습니다'); if (S.tab === 'deliv') renderDeliv(); }
       catch (e) { if (!confirm('저장에 실패했습니다: ' + e.message + '\n그래도 닫을까요?')) return false; }
     }
@@ -1884,6 +1960,12 @@ async function renderAdmin() {
       const ac = h(`<button class="btn-sm ${u.active === 'N' ? '' : 'btn-red'}" style="margin-left:6px">${u.active === 'N' ? '다시 사용' : '사용중지'}</button>`);
       ac.onclick = async () => { try { await api('setActive', { id: u.id, active: u.active === 'N' }); await loadMaster(); renderAdmin(); } catch (e) { toast(e.message); } };
       td.append(ac);
+      const dl = h('<button class="btn-sm btn-red" style="margin-left:6px">삭제</button>');
+      dl.onclick = async () => {
+        if (!confirm(`'${u.id}' 계정을 완전히 삭제할까요?\n\n· 이 계정으로는 더 이상 로그인할 수 없습니다\n· 그동안 쓴 기록은 그대로 남습니다\n· 되살리려면 같은 이름으로 다시 만들어야 합니다\n\n잠시 막아 두기만 하려면 [취소] 후 '사용중지'를 쓰세요.`)) return;
+        try { await api('deleteUser', { id: u.id }); toast('삭제되었습니다'); await loadMaster(); renderAdmin(); } catch (e) { toast(e.message); }
+      };
+      td.append(dl);
     }
     tb.append(tr);
   });
@@ -1915,7 +1997,7 @@ async function renderAdmin() {
 
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
-  if (d.master && !d.master.patients && !document.querySelector('.oldsrv')) {
+  if (d.master && (d.master.ver || 0) < 3 && !document.querySelector('.oldsrv')) {
     document.body.prepend(h('<div class="demo oldsrv" style="background:#ffe9ea;color:#a1121b">⚠ 서버(Code.gs)가 아직 예전 버전입니다. 관리자가 Apps Script에 새 Code.gs를 붙여넣고 setup 실행 → 새 버전 배포를 해야 새 기능이 제대로 동작합니다.</div>'));
   }
   if (d.master) setMaster(d.master);
