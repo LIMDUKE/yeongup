@@ -178,6 +178,8 @@ span.tmchip{display:inline-block}
 .evs.thin{width:100%;padding-bottom:2px}
 @media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
+.tmsel{min-width:150px;max-width:260px;font-weight:700;color:var(--sub)}
+.tmsel.on{color:#1f55c7;border-color:#9dbaf5;background:#f3f7ff}
 .kb{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;border:1px solid #ffffff99;border-radius:5px;padding:0 5px;opacity:.85}
 .dates{display:flex;gap:12px;flex-wrap:wrap}.dates > div{flex:1;min-width:180px;max-width:260px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -1023,14 +1025,15 @@ const tmLabel = t => { if (!t) return ''; const hh = +t.slice(0, 2); return hh <
 const tmShort = t => t ? `${+t.slice(0, 2) > 12 ? +t.slice(0, 2) - 12 : +t.slice(0, 2)}시` : '';
 function timePick(box, getT, setT, editable) {
   box.innerHTML = '';
-  if (!editable) { box.append(h(`<span class="tmchip on">${getT() ? esc(tmLabel(getT())) : '시간 없음'}</span>`)); return; }
-  [['', '없음']].concat(TIMES.map(t => [t, tmShort(t)])).forEach(([v, l], i) => {
-    if (i === 1) box.append(h('<span class="tmgrp">오전</span>'));
-    if (v === '13:00') box.append(h('<span class="tmgrp">오후</span>'));
-    const b = h('<button type="button" class="tmchip"></button>'); b.textContent = v === '12:00' ? '12시' : l; b.classList.toggle('on', (getT() || '') === v);
-    b.onclick = () => { setT(v); timePick(box, getT, setT, editable); };
-    box.append(b);
-  });
+  const sel = h('<select class="tmsel"></select>');
+  sel.append(new Option('시간 선택 안 함', ''));
+  const g1 = document.createElement('optgroup'); g1.label = '오전'; const g2 = document.createElement('optgroup'); g2.label = '오후';
+  TIMES.forEach(t => (+t.slice(0, 2) < 12 ? g1 : g2).append(new Option(tmLabel(t), t)));
+  sel.append(g1, g2);
+  sel.value = getT() || ''; sel.disabled = !editable;
+  sel.classList.toggle('on', !!sel.value);
+  sel.onchange = () => { setT(sel.value); sel.classList.toggle('on', !!sel.value); };
+  box.append(sel);
 }
 function chipText(r) { return (r.time ? tmShort(r.time) + ' ' : '') + chipText0(r); }
 function chipText0(r) { if (r.category === '일정') return `${ini(r.author)} 📌 ${r.title || r.place || (r.products || []).join(' ') || '일정'}`; return `${ini(r.author)} ${[...(r.products || []), r.hospital].filter(Boolean).join(' ') || r.plan || r.content.split('\n')[0] || r.category || ''}`; }
@@ -1493,8 +1496,8 @@ function openRecord(rec, after) {
   const body = h(`<div>
     <div id="stBar"></div>
     <div class="dates"><div><label class="f">날짜</label><input type="date" name="date"></div>
+      <div><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="tmP"></div></div>
       <div id="endW"><label class="f">종료일 <span class="muted" style="font-weight:400">(여러 날이면)</span></label><input type="date" name="endDate"></div></div>
-    <label class="f">시간 <span class="muted" style="font-weight:400">(방문 순서 · 선택)</span></label><div class="pick tmrow" id="tmP"></div>
     <div id="who"></div>
     <div id="salesTxt">
       <label class="f">📝 계획 <span class="muted" style="font-weight:400">(가기 전에 간단히)</span></label><textarea name="plan" style="min-height:80px" placeholder="예) A 전달, B 내용 이야기, C 일정 잡기"></textarea>
@@ -1588,7 +1591,7 @@ function openRecord(rec, after) {
 
   /* 날짜 옮기기 / 보류 */
   function askMove(kind) {
-    const b = h(`<div>${kind === 'postpone' ? '<label class="f">언제로 옮길까요?</label><input type="date" id="nd" style="max-width:240px"><label class="f">시간</label><div class="pick tmrow" id="ntm"></div>' : '<p>이 일정을 <b>할 일 목록</b>으로 돌려보냅니다.<br><span class="muted">원래 날짜에는 "보류"로 흔적이 남고, 나중에 본인이나 다른 사람이 다시 가져갈 수 있어요.</span></p>'}
+    const b = h(`<div>${kind === 'postpone' ? '<label class="f">언제로 옮길까요?</label><div class="dates"><div><input type="date" id="nd"></div><div id="ntm"></div></div>' : '<p>이 일정을 <b>할 일 목록</b>으로 돌려보냅니다.<br><span class="muted">원래 날짜에는 "보류"로 흔적이 남고, 나중에 본인이나 다른 사람이 다시 가져갈 수 있어요.</span></p>'}
       <label class="f">사유</label><div class="pick" id="rs"></div><input id="rsx" placeholder="직접 입력 (기타)" style="margin-top:8px;display:none">
       <button class="btn-pri" id="go" style="width:100%;margin-top:16px">${kind === 'postpone' ? '📅 옮기기' : '⏸ 보류하기'}</button></div>`);
     let newTime = cur.time || '';
@@ -2270,14 +2273,14 @@ const GUIDE = [
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
     pic: () => `<div class="gp-pop"><div class="gp-ph">새 일정<span class="gp-x">×</span></div>
-      <div class="gp-l">날짜 · 시간 ${nb(1)}</div><div class="gp-chips"><span class="gp-in" style="padding:2px 8px">2026-12-04</span><span>없음</span><span>8시</span><span class="on">9시</span><span>10시</span><span>11시</span><span>12시</span><span>1시</span><span>…</span><span>6시</span></div>
+      <div class="gp-l">날짜 · 시간 ${nb(1)}</div><div class="gp-move" style="margin:0"><span class="gp-in" style="margin:0">2026-12-04</span><span class="gp-in gp-dd" style="margin:0">오전 9시 ▾</span></div>
       <div class="gp-l">대분류 ${nb(2)}</div><div class="gp-chips"><span class="on">영업</span><span>납품</span><span>처방전</span><span>샘플</span><span>일정</span></div>
       <div class="gp-l">아이템 ${nb(3)}</div><div class="gp-chips"><span class="on">✓ 클리어페트라</span><span>HP</span><span class="more">＋ 5개 더보기</span></div>
       <div class="gp-l">병원명 ${nb(4)}</div><div class="gp-in">서울</div><div class="gp-chips"><span>서울대병원</span><span>서울성모병원</span></div>
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['<b>날짜</b>와 방문 <b>시간</b>(오전 8시~오후 6시, 1시간 단위). 시간을 고르면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. 몰라도 "없음"으로 두면 돼요', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    steps: ['<b>날짜</b> 옆 <b>시간</b> 칸을 누르면 오전 8시~오후 6시 목록이 나와요(휴대폰은 돌려서 고르기). 시간을 고르면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. 몰라도 "선택 안 함"으로 두면 돼요', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
     extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th></tr>
       <tr><td>날짜·시간</td><td colspan="5">모든 대분류 공통 (시간은 선택)</td></tr>
       <tr><td>아이템</td><td>선택</td><td>선택</td><td>웰스펙트 고정</td><td>선택 + 규격</td><td>선택</td></tr>
@@ -2352,6 +2355,7 @@ function openGuide(start) {
   draw();
 }
 const GUIDE_CSS = `
+.gp-dd{color:#1f55c7;font-weight:700;background:#f3f7ff !important}
 .gp-evb{background:#8b5cf6;color:#fff;font-size:11px;font-weight:700;height:15px;line-height:15px;margin-top:6px;white-space:nowrap;overflow:hidden}
 .gp-evb.st{border-radius:8px 0 0 8px;margin-right:-3px;padding-left:4px;text-align:left}.gp-evb.en{border-radius:0 8px 8px 0;margin-left:-3px;padding-right:4px;text-align:right}.gp-evb.mid{height:3px;margin:12px -3px 0}
 .gp-day .nb + .nb{right:auto;left:-4px}
