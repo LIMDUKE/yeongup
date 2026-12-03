@@ -246,7 +246,7 @@ var TABLES = {
 };
 var BASE_CATS = ['영업', '처방전', '납품'];
 var RX_ITEM = '웰스펙트';
-var SERVER_VER = 3; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 4; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -692,6 +692,24 @@ function makeCore(rawStore, env) {
     store.put('users', u._row, { hash: hashPw(String(b.pw), salt), salt: salt });
     return true;
   };
+  /* 이름(아이디) 바꾸기 — 그동안 쓴 기록·할 일의 이름도 함께 바꿈 */
+  H.renameUser = function (b, me) {
+    var oldId = clean(b.id), nid = clean(b.newId), u = findUser(oldId);
+    if (!u) throw err('사용자를 찾을 수 없습니다');
+    if (!nid) throw err('새 이름을 입력해주세요');
+    if (/[|.]/.test(nid)) throw err('이름에 | 나 . 은 쓸 수 없습니다');
+    if (nid === oldId) throw err('지금과 같은 이름입니다');
+    if (findUser(nid)) throw err('이미 있는 이름입니다');
+    store.put('users', u._row, { id: nid });
+    store.all('records').forEach(function (r) { if (r.author === oldId) store.put('records', r._row, { author: nid }); });
+    store.all('todos').forEach(function (t) {
+      var p = {}; if (t.assignee === oldId) p.assignee = nid; if (t.createdBy === oldId) p.createdBy = nid;
+      if (Object.keys(p).length) store.put('todos', t._row, p);
+    });
+    var out = { ok: true };
+    if (me.id === oldId) { out.token = makeToken(nid); out.user = { id: nid, role: u.role }; }
+    return out;
+  };
   H.deleteUser = function (b, me) {
     var u = findUser(clean(b.id));
     if (!u) throw err('사용자를 찾을 수 없습니다');
@@ -711,9 +729,9 @@ function makeCore(rawStore, env) {
   var PUBLIC = { login: 1 };
   var WRITE = { changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
     saveTodo: 1, deleteTodo: 1, takeTodo: 1, saveHospital: 1, uploadHospitalPhoto: 1, updateHospitalPhoto: 1,
-    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1,
+    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
-  var MASTER = { deleteHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1,
+  var MASTER = { deleteHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
 
   function handle(b) {
@@ -1961,14 +1979,29 @@ async function renderAdmin() {
       ac.onclick = async () => { try { await api('setActive', { id: u.id, active: u.active === 'N' }); await loadMaster(); renderAdmin(); } catch (e) { toast(e.message); } };
       td.append(ac);
       const dl = h('<button class="btn-sm btn-red" style="margin-left:6px">삭제</button>');
+      td.prepend(renameBtn(u));
       dl.onclick = async () => {
         if (!confirm(`'${u.id}' 계정을 완전히 삭제할까요?\n\n· 이 계정으로는 더 이상 로그인할 수 없습니다\n· 그동안 쓴 기록은 그대로 남습니다\n· 되살리려면 같은 이름으로 다시 만들어야 합니다\n\n잠시 막아 두기만 하려면 [취소] 후 '사용중지'를 쓰세요.`)) return;
         try { await api('deleteUser', { id: u.id }); toast('삭제되었습니다'); await loadMaster(); renderAdmin(); } catch (e) { toast(e.message); }
       };
       td.append(dl);
     }
+    if (u.id === S.user.id) td.prepend(renameBtn(u));
     tb.append(tr);
   });
+  function renameBtn(u) {
+    const b = h('<button class="btn-sm" style="margin-right:6px">이름 바꾸기</button>');
+    b.onclick = async () => {
+      const nid = prompt(`'${u.id}'의 새 이름을 입력하세요.\n(그동안 쓴 기록과 할 일의 작성자 이름도 함께 바뀝니다)`, u.id);
+      if (!nid || nid.trim() === u.id) return;
+      try {
+        const r = await api('renameUser', { id: u.id, newId: nid.trim() });
+        if (r.token) { S.token = r.token; S.user = r.user; try { localStorage.setItem('yj_token', r.token); localStorage.setItem('yj_last', r.user.id); } catch (e) {} }
+        S.cache = {}; S.fresh = {}; toast('이름을 바꿨습니다'); await loadMaster(); renderShell();
+      } catch (e) { toast(e.message); }
+    };
+    return b;
+  }
   const listCard = (title, desc, getList, fixed, addAct, delAct, ph) => {
     const c = h(`<div class="card" style="margin-top:16px"><h3>${title}</h3><p class="muted">${desc}</p><div class="pick" id="ll"></div><div class="bar" style="margin-top:10px"><input placeholder="${ph}"><button class="btn-pri">추가</button></div></div>`);
     const draw = () => {
@@ -1997,7 +2030,7 @@ async function renderAdmin() {
 
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
-  if (d.master && (d.master.ver || 0) < 3 && !document.querySelector('.oldsrv')) {
+  if (d.master && (d.master.ver || 0) < 4 && !document.querySelector('.oldsrv')) {
     document.body.prepend(h('<div class="demo oldsrv" style="background:#ffe9ea;color:#a1121b">⚠ 서버(Code.gs)가 아직 예전 버전입니다. 관리자가 Apps Script에 새 Code.gs를 붙여넣고 setup 실행 → 새 버전 배포를 해야 새 기능이 제대로 동작합니다.</div>'));
   }
   if (d.master) setMaster(d.master);
