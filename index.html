@@ -178,8 +178,17 @@ span.tmchip{display:inline-block}
 .evs.thin{width:100%;padding-bottom:2px}
 @media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
-.tmsel{min-width:150px;max-width:260px;font-weight:700;color:var(--sub)}
-.tmsel.on{color:#1f55c7;border-color:#9dbaf5;background:#f3f7ff}
+.tmadd{border:1.5px dashed #9dbaf5;background:#f6f9ff;color:#1f55c7;border-radius:10px;padding:9px 14px;font-weight:700;font-size:15px}
+.tmchip{display:inline-flex;align-items:center;gap:6px;background:#eaf1ff;border:1px solid #9dbaf5;border-radius:10px;padding:5px 6px 5px 12px;color:#1f55c7;font-size:15px}
+.tmchip button{border:1px solid #c9d8f7;background:#fff;border-radius:8px;padding:4px 9px;font-size:13px;color:#1f55c7}
+.tmchip .tmx{color:#c0392b}
+.tmov .md{max-width:360px}
+.tmpop .tmg{margin-top:10px}.tmgl{font-weight:800;color:var(--sub);margin:4px 2px}
+.tmpop .tmg{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tmpop .tmgl{grid-column:1/-1}
+.tmr{display:flex;align-items:center;gap:10px;border:1px solid #dfe5ee;border-radius:10px;padding:11px 12px;font-size:16px;cursor:pointer;background:#fff}
+.tmr input{width:20px;height:20px;margin:0;accent-color:#1f55c7}
+.tmr:has(input:checked){border-color:#1f55c7;background:#eef4ff;font-weight:800}
+.ntg{font-size:13px;font-weight:800;color:#7b3fd1;margin-bottom:2px}
 .stwrap{position:sticky;top:-4px;z-index:3;background:#fff;padding:8px 0 6px;margin:0 -2px}
 .stbar2{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 10px;border-radius:12px;font-weight:700}
 .stbar2 .stl{font-size:16px}.stbar2 .sth{font-size:13px;font-weight:500;opacity:.85}.stbar2 .sp{flex:1}
@@ -202,6 +211,10 @@ span.tmchip{display:inline-block}
 .ghead .gcnt{background:#e8edf7;border-radius:10px;padding:0 8px;font-size:13px;font-weight:700}
 .ghead.open{background:#eef3ff}
 .gbody2{padding-left:8px;border-left:2px solid #e3e8f2;margin-left:8px}
+.ntc{display:flex;align-items:center;gap:10px;border:1px solid #e3d6f7;background:#faf7ff;border-radius:12px;padding:10px;margin-bottom:8px;flex-wrap:wrap}
+.ntd{min-width:64px;text-align:center;font-weight:800;font-size:18px;color:#6b2fb3;background:#f0e7fd;border-radius:10px;padding:8px 4px}
+.ntd.now{background:#8b5cf6;color:#fff}
+.ntb{flex:1;min-width:160px;line-height:1.5}.ntb b{font-size:17px}
 .kb{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;border:1px solid #ffffff99;border-radius:5px;padding:0 5px;opacity:.85}
 .dates{display:flex;gap:12px;flex-wrap:wrap}.dates > div{flex:1;min-width:180px;max-width:260px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -292,6 +305,7 @@ var TABLES = {
   products: { sheet: '제품', cols: [['name','제품'],['createdBy','등록자'],['created','등록일시']] },
   holidays: { sheet: '공휴일추가', cols: [['date','날짜'],['name','이름']] },
   categories: { sheet: '구분목록', cols: [['name','구분']] },
+  notices: { sheet: '알림확인', cols: [['user','사용자'],['recordId','일정ID'],['stage','단계'],['at','확인일시']] },
   patients: { sheet: '환자', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','환자'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
   todos: { sheet: '할일', cols: [['id','ID'],['title','할 일'],['category','대분류'],['products','아이템'],['hospital','병원'],['dept','진료과'],['professor','교수'],['patient','환자'],['rxType','처방종류'],
     ['due','기한'],['dueLabel','기한표시'],['createdBy','등록자'],['created','등록일시'],['assignee','담당자'],['recordId','일정ID'],['status','상태'],['log','이력'],['updated','수정일시'],['deleted','삭제'],['doneAt','완료일시'],['photos','사진']] }
@@ -299,7 +313,7 @@ var TABLES = {
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 9; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 10; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -727,6 +741,37 @@ function makeCore(rawStore, env) {
         && (!a || r.author === a) && (!c || (r.category || '영업') === c);
     }).map(toRecord).sort(function (x, y) { var a = x.date + (x.time || '99') + x.created, b = y.date + (y.time || '99') + y.created; return a < b ? -1 : a > b ? 1 : 0; });
   };
+  /* ---------- 참석자 알림 ----------
+     단계: added(참석자로 등록됨) · d2(2일 전) · d1(1일 전) · d0(당일) — 사람마다 단계별로 한 번씩만 */
+  function dayDiff(a, b) { return Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000); }
+  H.myAlerts = function (b, me) {
+    var td = /^\d{4}-\d{2}-\d{2}$/.test(clean(b.today)) ? clean(b.today) : env.now().slice(0, 10);
+    var seen = {};
+    store.all('notices').forEach(function (n) { if (n.user === me.id) seen[n.recordId + '|' + n.stage] = 1; });
+    var out = [];
+    store.all('records').forEach(function (r) {
+      if (r.deleted === 'Y' || r.category !== '일정' || r.status === '연기' || r.status === '보류') return;
+      if (splitList(r.attendees).indexOf(me.id) < 0) return;
+      if ((r.endDate || r.date) < td) return;
+      var st = [], diff = dayDiff(r.date, td);
+      if (r.author !== me.id && !seen[r.id + '|added']) st.push('added');
+      var near = diff === 2 ? 'd2' : diff === 1 ? 'd1' : diff === 0 ? 'd0' : '';
+      if (near && !seen[r.id + '|' + near]) st.push(near);
+      if (st.length) out.push({ record: toRecord(r), stages: st, diff: diff });
+    });
+    return out.sort(function (x, y) { return x.diff - y.diff; });
+  };
+  H.ackAlerts = function (b, me) {
+    var seen = {}, now = env.now();
+    store.all('notices').forEach(function (n) { if (n.user === me.id) seen[n.recordId + '|' + n.stage] = 1; });
+    (b.items || []).forEach(function (it) {
+      (it.stages || []).forEach(function (stg) {
+        var k = clean(it.recordId) + '|' + clean(stg);
+        if (!seen[k] && /^(added|d2|d1|d0)$/.test(clean(stg))) { store.add('notices', { user: me.id, recordId: clean(it.recordId), stage: clean(stg), at: now }); seen[k] = 1; }
+      });
+    });
+    return true;
+  };
   H.addProduct = function (b, me) {
     var n = clean(b.name).replace(/,/g, ' ');
     if (!n) throw err('아이템 이름을 입력해주세요');
@@ -816,7 +861,7 @@ function makeCore(rawStore, env) {
   };
 
   var PUBLIC = { login: 1 };
-  var WRITE = { changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
+  var WRITE = { ackAlerts: 1, changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
     saveTodo: 1, deleteTodo: 1, takeTodo: 1, uploadTodoPhoto: 1, deleteTodoPhoto: 1, saveHospital: 1, uploadHospitalPhoto: 1, updateHospitalPhoto: 1,
     deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
@@ -1013,7 +1058,7 @@ function renderLogin() {
       const d = await api('login', { id: $('#lid', box).value, pw: $('#lpw', box).value, from: ymd(s), to: ymd(e) });
       S.token = d.token; S.user = d.user;
       try { localStorage.setItem('yj_token', d.token); localStorage.setItem('yj_last', d.user.id); } catch (e) {}
-      applyBoot(d, rangeKey(s, e)); renderShell();
+      applyBoot(d, rangeKey(s, e)); renderShell(); checkNotices();
     } catch (e) { $('#lmsg', box).textContent = e.message; btn.disabled = false; btn.textContent = '로그인'; }
   };
   app.append(box);
@@ -1078,17 +1123,39 @@ const whoLine = r => r.category === '일정' ? [r.title, r.place && '📍 ' + r.
 const TIMES = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'];
 const tmLabel = t => { if (!t) return ''; const hh = +t.slice(0, 2); return hh < 12 ? `오전 ${hh}시` : hh === 12 ? '오후 12시' : `오후 ${hh - 12}시`; };
 const tmShort = t => t ? `${+t.slice(0, 2) > 12 ? +t.slice(0, 2) - 12 : +t.slice(0, 2)}시` : '';
+/* 시간: 평소엔 숨겨 두고 [🕘 시간 추가] 버튼 → 화면 안 팝업에서 동그라미로 골라요 */
 function timePick(box, getT, setT, editable) {
-  box.innerHTML = '';
-  const sel = h('<select class="tmsel"></select>');
-  sel.append(new Option('시간 선택 안 함', ''));
-  const g1 = document.createElement('optgroup'); g1.label = '오전'; const g2 = document.createElement('optgroup'); g2.label = '오후';
-  TIMES.forEach(t => (+t.slice(0, 2) < 12 ? g1 : g2).append(new Option(tmLabel(t), t)));
-  sel.append(g1, g2);
-  sel.value = getT() || ''; sel.disabled = !editable;
-  sel.classList.toggle('on', !!sel.value);
-  sel.onchange = () => { setT(sel.value); sel.classList.toggle('on', !!sel.value); };
-  box.append(sel);
+  const draw = () => {
+    box.innerHTML = '';
+    const t = getT();
+    if (!t) {
+      const b = h('<button type="button" class="tmadd">🕘 시간 추가</button>'); b.disabled = !editable;
+      b.onclick = open; box.append(b);
+    } else {
+      const c = h('<span class="tmchip"><b></b></span>'); $('b', c).textContent = '🕘 ' + tmLabel(t);
+      if (editable) {
+        const ch = h('<button type="button" class="tmch">바꾸기</button>'); ch.onclick = open;
+        const x = h('<button type="button" class="tmx" title="시간 지우기">✕</button>'); x.onclick = () => { setT(''); draw(); };
+        c.append(ch, x);
+      }
+      box.append(c);
+    }
+  };
+  const open = () => {
+    const cur = getT() || '';
+    const b = h('<div class="tmpop"></div>');
+    const grp = (lab, ts) => { const g = h(`<div class="tmg"><div class="tmgl">${lab}</div></div>`); ts.forEach(t => g.append(row(t, tmLabel(t)))); return g; };
+    const row = (v, lab) => {
+      const r = h(`<label class="tmr"><input type="radio" name="tmr"><span></span></label>`);
+      $('span', r).textContent = lab; const inp = $('input', r); inp.value = v; inp.checked = v === cur;
+      inp.onchange = () => { setT(v); draw(); mm.close(); };
+      return r;
+    };
+    b.append(row('', '시간 없음'), grp('오전', TIMES.filter(t => +t.slice(0, 2) < 12)), grp('오후', TIMES.filter(t => +t.slice(0, 2) >= 12)));
+    const mm = modal({ title: '🕘 시간 선택', body: b });
+    mm.el.classList.add('tmov');
+  };
+  draw();
 }
 function chipText(r) { return (r.time ? tmShort(r.time) + ' ' : '') + chipText0(r); }
 function chipText0(r) { if (r.category === '일정') return `${ini(r.author)} 📌 ${r.title || r.place || (r.products || []).join(' ') || '일정'}`; return `${ini(r.author)} ${[...(r.products || []), r.hospital].filter(Boolean).join(' ') || r.plan || r.content.split('\n')[0] || r.category || ''}`; }
@@ -1645,12 +1712,15 @@ function openRecord(rec, after) {
     sb.append(bar);
   }
   function drawMoveBar() { drawStatus(); }
+  /* 시간은 하루짜리만 (여러 날 일정은 날짜만) */
+  const multiDay = () => isEv(cur.category) && F('endDate').value && F('endDate').value > F('date').value;
+  function showTm() { $('#tmW', body).style.display = multiDay() ? 'none' : ''; }
   const who = whoFields(cur, editable, () => changed(), {
     onCat: cat => {
       $('#salesTxt', body).style.display = isSales(cat) ? '' : 'none';
       $('#otherTxt', body).style.display = isSales(cat) ? 'none' : '';
       $('#endW', body).style.display = isEv(cat) ? '' : 'none';
-      $('#tmW', body).style.display = isEv(cat) ? 'none' : '';  /* 여러 날 일정은 일 단위라 시간 없음 */
+      showTm();
       drawStatus();
       if (!isSales(cat) && !F('memo').value && (F('plan').value || F('content').value)) F('memo').value = [F('plan').value, F('content').value].filter(Boolean).join('\n');
       if (cur.id) drawStatus();
@@ -1658,15 +1728,17 @@ function openRecord(rec, after) {
   });
   $('#who', body).append(who.el);
   drawStatus(); drawMoveBar();
-  F('endDate').addEventListener('input', () => { changed(); });
+  F('endDate').addEventListener('input', () => { showTm(); changed(); });
+  F('date').addEventListener('input', showTm);
   timePick($('#tmP', body), () => cur.time, v => { cur.time = v; changed(); }, editable);
+  showTm();
 
   /* 자동 저장 */
   let dirty = false, saving = null, timer = null;
   const collect = () => {
     who.sync();
     const sales = isSales(cur.category);
-    return { id: cur.id, date: F('date').value, time: isEv(cur.category) ? '' : (cur.time || ''), endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
+    return { id: cur.id, date: F('date').value, time: multiDay() ? '' : (cur.time || ''), endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
       category: cur.category, products: cur.products.slice(), hospital: cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : cur.dept,
       attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
       professor: cur.professor, patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
@@ -2369,6 +2441,41 @@ async function renderAdmin() {
   main.append(add, h('<h3>계정 목록</h3>'), tb, pr, ca, ho, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
 }
 
+/* ---------- 참석자 알림 ----------
+   참석자로 들어간 사람에게: ① 처음 등록됐을 때 ② 2일 전 ③ 1일 전 ④ 시작 당일 — 단계마다 한 번씩만 뜸.
+   "봤음" 기록은 서버(알림확인 시트)에 남아서 휴대폰·PC 어디서 봐도 한 번만 뜸 */
+const NT_LABEL = { added: '🆕 참석자로 등록됨', d2: '⏰ 2일 전', d1: '⏰ 내일', d0: '📍 오늘 시작' };
+let _ntBusy = false, _ntDay = '';
+async function checkNotices() {
+  if (!S.user || _ntBusy || document.querySelector('.ntov')) return;
+  const td = today(); _ntBusy = true; _ntDay = td;
+  let list; try { list = await api('myAlerts', { today: td }); } catch (e) { _ntBusy = false; return; }
+  _ntBusy = false;
+  if (!list || !list.length) return;
+  const body = h(`<div><p style="margin:8px 0 12px">참석자로 등록된 일정 알림이 <b>${list.length}건</b> 있어요.</p><div class="ntl"></div>
+    <p class="muted" style="margin-top:12px">알림은 <b>등록됐을 때 · 2일 전 · 1일 전 · 당일</b>에 한 번씩만 떠요.</p></div>`);
+  const foot = h('<div class="mf"><span class="st"></span><button class="btn-pri">확인</button></div>');
+  let acked = false;
+  const ack = () => { if (acked) return; acked = true; api('ackAlerts', { items: list.map(a => ({ recordId: a.record.id, stages: a.stages })) }).catch(() => {}); };
+  const m = modal({ title: '🔔 일정 알림', body, foot, onClose: () => { ack(); } });
+  m.el.classList.add('ntov');
+  list.forEach(a => {
+    const r = a.record, now = a.stages.includes('d0') || r.date <= td;
+    const lab = a.stages.map(x => NT_LABEL[x]).join(' · ');
+    const c = h(`<div class="ntc"><div class="ntd ${now ? 'now' : ''}"></div><div class="ntb"><div class="ntg"></div><b></b><div class="muted"></div><div class="muted nt2"></div></div><button type="button" class="btn-sm">일정 보기</button></div>`);
+    $('.ntd', c).textContent = r.date > td ? (a.diff === 1 ? '내일' : 'D-' + a.diff) : r.date === td ? '오늘' : '진행 중';
+    $('.ntg', c).textContent = lab;
+    $('b', c).textContent = '📌 ' + (r.title || '일정');
+    $('.ntb .muted', c).textContent = [fmtD(r.date) + (r.endDate && r.endDate > r.date ? ' ~ ' + fmtD(r.endDate) : r.time ? ' ' + tmLabel(r.time) : ''), r.place && '📍 ' + r.place, r.dept].filter(Boolean).join(' · ');
+    $('.nt2', c).textContent = `👥 ${(r.attendees || []).join(', ')} · 등록: ${r.author}`;
+    $('button', c).onclick = () => { ack(); m.close(true); S.tab = 'cal'; S.view = 'month'; S.cur = pd(r.date); S.sel = r.date; renderShell(); setTimeout(() => openRecord(r), 300); };
+    $('.ntl', body).append(c);
+  });
+  $('.btn-pri', foot).onclick = () => m.close();
+}
+/* 화면을 켜 둔 채 날짜가 바뀌면 다시 확인 */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user && _ntDay && _ntDay !== today()) checkNotices(); });
+
 /* ---------- 사용법 ---------- */
 const nb = n => `<i class="nb">${n}</i>`;
 const GUIDE = [
@@ -2383,20 +2490,21 @@ const GUIDE = [
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
     pic: () => `<div class="gp-pop"><div class="gp-ph">새 일정<span class="gp-x">×</span></div>
-      <div class="gp-l">날짜 · 시간 ${nb(1)}</div><div class="gp-move" style="margin:0"><span class="gp-in" style="margin:0">2026-12-04</span><span class="gp-in gp-dd" style="margin:0">오전 9시 ▾</span></div>
+      <div class="gp-l">날짜 · 시간 ${nb(1)}</div><div class="gp-move" style="margin:0"><span class="gp-in" style="margin:0">2026-12-04</span><span class="gp-tmc">🕘 오전 9시 <span class="gp-btn">바꾸기</span> <span class="gp-btn">✕</span></span></div>
+      <div class="gp-tpop"><b>🕘 시간 선택</b><div><span class="gp-rd"></span>시간 없음</div><div class="gp-tg">오전</div><div class="gp-r2"><span><span class="gp-rd"></span>오전 8시</span><span class="on"><span class="gp-rd on"></span>오전 9시</span></div><div class="gp-tg">오후</div><div class="gp-r2"><span><span class="gp-rd"></span>오후 12시</span><span><span class="gp-rd"></span>오후 1시</span></div></div>
       <div class="gp-l">대분류 ${nb(2)}</div><div class="gp-chips"><span class="on">영업</span><span>납품</span><span>처방전</span><span>샘플</span><span>일정</span></div>
       <div class="gp-l">아이템 ${nb(3)}</div><div class="gp-chips"><span class="on">✓ 클리어페트라</span><span>HP</span><span class="more">＋ 5개 더보기</span></div>
       <div class="gp-l">병원명 ${nb(4)}</div><div class="gp-in">서울</div><div class="gp-chips"><span>서울대병원</span><span>서울성모병원</span></div>
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['<b>날짜</b> 옆 <b>시간</b> 칸을 누르면 오전 8시~오후 6시 목록이 나와요(휴대폰은 돌려서 고르기). 시간을 고르면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. 몰라도 "선택 안 함"으로 두면 돼요. (대분류 <b>일정</b>은 시작일·종료일만 있고 시간은 없어요)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
     extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th></tr>
-      <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>시작일 + 종료일 (시간 없음)</td></tr>
+      <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>하루짜리: 날짜 + 시간(선택)<br>여러 날: 시작일 + 종료일 (시간 없음)</td></tr>
       <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td></tr>
       <tr><td>병원</td><td>○</td><td>○</td><td>○</td><td>○</td><td>－</td></tr>
       <tr><td>진료과</td><td>○</td><td>－</td><td>○</td><td>○</td><td>여러 개</td></tr>
-      <tr><td>사람</td><td>교수</td><td>－</td><td>환자 <b>여러 명</b> + 각자 신규/재환/재등록</td><td>－</td><td>참석자</td></tr>
+      <tr><td>사람</td><td>교수</td><td>－</td><td>환자 <b>여러 명</b> + 각자 신규/재환/재등록</td><td>－</td><td>참석자 (🔔 알림)</td></tr>
       <tr><td>내용</td><td>계획 / 결과</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>행사명·장소·메모, 종료일</td></tr></table>` },
   { k: 'rx', t: '🧑 처방전', h: '처방전 — 환자 여러 명을 한 번에',
     d: '한 병원에서 여러 환자의 처방전을 회수하면, 일정 하나에 환자를 모두 넣으세요. 환자마다 처방 종류를 따로 고를 수 있어요.',
@@ -2407,6 +2515,13 @@ const GUIDE = [
       <div class="gp-move" style="margin-top:6px"><span class="gp-in" style="margin:0;flex:1">환자 이름 입력</span><span class="gp-btn">＋ 추가 ${nb(3)}</span></div><div class="gp-chips"><span>＋ 박환자</span><span>＋ 최환자</span></div></div>`,
     steps: ['병원을 고르면 <b>그 병원 환자 목록</b>이 [＋ 이름] 버튼으로 나와요. 누르면 위에 한 줄씩 추가돼요', '환자마다 <b>신규 · 재환 · 재등록</b>을 따로 골라요', '처음 보는 환자는 이름을 적고 <b>[＋ 추가]</b> (다음부터는 버튼으로 나와요)', '잘못 넣었으면 <b>✕</b>로 빼요. <b>📖</b>은 그 환자의 지금까지 기록'],
     tip: '히스토리에서 환자별로 보면, 여러 명을 넣은 일정이 환자 각각의 기록으로 나와요.' },
+  { k: 'bell', t: '🔔 참석 알림', h: '참석 알림 — 학회·행사 잊지 않게',
+    d: '대분류 "일정"에 참석자로 넣으면, 그 사람에게 알림 창이 떠요. 내가 가지 않아도 다른 직원을 참석자로 넣을 수 있어요.',
+    pic: () => `<div class="gp-pop"><div class="gp-ph">🔔 일정 알림<span class="gp-x">×</span></div><p style="margin:6px 0">참석자로 등록된 일정 알림이 <b>1건</b> 있어요. ${nb(1)}</p>
+      <div class="gp-ntc"><span class="gp-dd2">D-2 ${nb(2)}</span><div style="flex:1"><small style="color:#7b3fd1;font-weight:800">⏰ 2일 전</small><br><b>📌 추계학술대회</b><br><small>12월 7일 ~ 12월 9일 · 📍 코엑스</small><br><small>👥 김영업, 임도균 · 등록: 관리자</small></div><span class="gp-btn">일정 보기 ${nb(3)}</span></div>
+      <div class="gp-foot"><small></small><span class="gp-pbtn">확인</span></div></div>`,
+    steps: ['일정을 쓸 때 <b>참석자</b> 버튼으로 사람을 고르면, 알림이 <b>4번</b> 떠요: ① 참석자로 <b>등록된 뒤 처음 들어올 때</b> ② <b>2일 전</b> ③ <b>1일 전</b> ④ <b>시작 당일</b> — 각각 그 시점에 처음 들어올 때 <b>한 번씩만</b>', '맨 위에 <b>왜 뜬 알림인지</b>(🆕 등록됨 · ⏰ 2일 전 · ⏰ 내일 · 📍 오늘 시작)와 <b>D-2 · 내일 · 오늘</b>이 보여요', '<b>[일정 보기]</b>를 누르면 그 일정으로 바로 가요. <b>[확인]</b>이나 ×로 닫으면 "봤음"으로 처리돼요'],
+    tip: '휴대폰에서 봤으면 PC에서는 다시 안 떠요. 내가 쓴 일정에 나를 넣으면 "등록됨" 알림은 생략돼요. 그 날을 못 들어왔으면 지난 단계는 건너뛰어요.' },
   { k: 'done', t: '✅ 예정→완료', h: '내일 일정은 미리, 다녀오면 완료',
     d: '퇴근 전에 내일 일정을 적어 두면 "예정"이 되고, 다녀와서 결과를 적으면 "완료"로 바뀌어요.',
     pic: () => `<div class="gp-flow"><div class="gp-card dash">[임] 영업 <span class="gp-tag">예정</span><br><small>📝 샘플 전달</small></div><div class="gp-arrow">결과 적기 ${nb(1)} →</div><div class="gp-card ok">[임] 영업 <span class="gp-tag ok">✓ 완료</span><br><small>✅ 전달 완료, 추가 문의 받음</small></div></div>
@@ -2474,6 +2589,7 @@ function openGuide(start) {
   draw();
 }
 const GUIDE_CSS = `
+.gp-ntc{display:flex;align-items:center;gap:8px;border:1px solid #e3d6f7;background:#faf7ff;border-radius:10px;padding:8px;flex-wrap:wrap}.gp-dd2{font-weight:800;color:#6b2fb3;background:#f0e7fd;border-radius:8px;padding:6px 8px;display:inline-flex;align-items:center}
 .gp-ghead{align-self:stretch;background:#eef3ff;border:1px solid var(--line);border-left:4px solid #2f6fed;border-radius:8px;padding:3px 8px;font-weight:700;font-size:13px}
 .gp-ptrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:4px 6px;margin-bottom:4px}.gp-ptrow b{min-width:48px}
 .gp-stbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff;border:1.5px dashed #9aa6bf;border-radius:10px;padding:6px 8px;flex:1;min-width:240px}.gp-stbar .sp{flex:1}.gp-btn.g{border:2px dashed #19a979;color:#127a52;font-weight:700}
@@ -2532,12 +2648,17 @@ const GUIDE_CSS = `
 .gp-keys{display:flex;flex-direction:column;gap:10px}.gp-keys div{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:10px 12px;flex-wrap:wrap}.gp-keys kbd{font-size:16px;padding:2px 10px}.gp-keys span{margin-left:6px}
 .gp-tbl{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:10px;overflow:hidden}.gp-tbl th,.gp-tbl td{border:1px solid var(--line);padding:5px 6px;text-align:center}.gp-tbl td:first-child{font-weight:700;background:#f6f7fa}
 .gextra{overflow-x:auto;margin-top:10px}
+.gp-tmc{display:inline-flex;align-items:center;gap:4px;background:#eaf1ff;border:1px solid #9dbaf5;border-radius:8px;padding:3px 6px;color:#1f55c7;font-weight:700}
+.gp-tpop{margin:8px 0 4px auto;max-width:230px;border:1px solid #cdd8ea;border-radius:10px;padding:8px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.12);font-size:12px}
+.gp-tpop>div{display:flex;align-items:center;gap:5px;margin-top:4px}.gp-tg{font-weight:800;color:#667}
+.gp-r2{display:grid!important;grid-template-columns:1fr 1fr;gap:4px}.gp-r2>span{display:flex;align-items:center;gap:5px;border:1px solid #dfe5ee;border-radius:7px;padding:4px}.gp-r2>span.on{border-color:#1f55c7;background:#eef4ff;font-weight:800}
+.gp-rd{width:11px;height:11px;border-radius:50%;border:1.5px solid #889;display:inline-block}.gp-rd.on{border:4px solid #1f55c7}
 `;
 
 document.getElementById('gcss').textContent = GUIDE_CSS;
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
-  if (d.master && (d.master.ver || 0) < 9 && !document.querySelector('.oldsrv')) {
+  if (d.master && (d.master.ver || 0) < 10 && !document.querySelector('.oldsrv')) {
     document.body.prepend(h('<div class="demo oldsrv" style="background:#ffe9ea;color:#a1121b">⚠ 서버(Code.gs)가 아직 예전 버전입니다. 관리자가 Apps Script에 새 Code.gs를 붙여넣고 setup 실행 → 새 버전 배포를 해야 새 기능이 제대로 동작합니다.</div>'));
   }
   if (d.master) setMaster(d.master);
@@ -2561,6 +2682,7 @@ function applyBoot(d, key) {
     const changed = !c || JSON.stringify([c.user, c.master, c.records, c.todos]) !== JSON.stringify([d.user, d.master, d.records, d.todos]);
     S.user = d.user; applyBoot(d, key);
     if (changed && !document.querySelector('.ov')) renderShell();
+    checkNotices();
   } catch (x) { if (!S.user || !S.token) renderLogin(); }
 })();
 </script>
