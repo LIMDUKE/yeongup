@@ -168,6 +168,16 @@ span.tmchip{display:inline-block}
 .tmgrp{font-size:12px;color:var(--sub);margin:0 2px 0 6px;font-weight:700}
 .tm{display:inline-block;font-size:13px;font-weight:800;color:#1f55c7;margin-right:6px}
 .gp-tm{font-weight:800;color:#1f55c7;font-size:12px}
+.evs{margin-top:auto;display:flex;flex-direction:column;gap:2px;padding-top:3px}
+.evb{background:#8b5cf6;color:#fff;font-size:12px;font-weight:700;line-height:18px;height:18px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.evb.st{border-radius:9px 0 0 9px;margin-right:-6px}
+.evb.en{border-radius:0 9px 9px 0;margin-left:-6px}
+.evb.mid{height:4px;margin:7px -6px;padding:0;border-radius:0;opacity:.75}
+.evs.thin .evb{height:6px;line-height:6px;padding:0}
+.evs.thin .evb.mid{height:3px;margin:1px -6px}
+.evs.thin{width:100%;padding-bottom:2px}
+@media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
+@media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
 .kb{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;border:1px solid #ffffff99;border-radius:5px;padding:0 5px;opacity:.85}
 .dates{display:flex;gap:12px;flex-wrap:wrap}.dates > div{flex:1;min-width:180px;max-width:260px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -812,7 +822,7 @@ function makeCore(rawStore, env) {
 <script>
 /* ===== 체험 모드 (API_URL 이 비어 있을 때만 사용) ===== */
 const Demo = (() => {
-  const KEY = 'yj_demo_v6';
+  const KEY = 'yj_demo_v7';
   let db, photos = {};
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!db) db = {};
@@ -1130,10 +1140,14 @@ function monthView() {
   for (let i = 0; i < 42; i++) {
     const d = addD(s, i), k = ymd(d), list = m[k] || [], hol = holidayOf(k);
     const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === td ? ' today' : ''}${hol ? ' holi' : ''}${k === S.sel ? ' sel' : ''}"><div class="dtop"><span class="dn ${dayCls(d, k)}">${d.getDate()}</span>${hol ? `<span class="hol">${esc(hol)}</span>` : ''}</div></div>`);
+    /* 여러 날 일정은 칸 아래쪽 띠로: 첫날·마지막 날은 굵게(글씨), 사이는 얇은 줄 */
+    const isSpan = r => isEv(r.category) && r.endDate && r.endDate > r.date;
+    const spans = list.filter(isSpan).sort((x, y) => x.date.localeCompare(y.date) || (x.created < y.created ? -1 : 1));
+    const one = list.filter(r => !isSpan(r));
     if (dot) {
-      if (list.length) {
+      if (one.length) {
         const dots = h('<div class="dots"></div>');
-        list.slice(0, 5).forEach(r => {
+        one.slice(0, 5).forEach(r => {
           const st = stOf(r), x = h('<i></i>');
           if (gone(r)) x.className = 'grey';
           else if (st === '일정') { x.className = 'ev'; }
@@ -1141,11 +1155,11 @@ function monthView() {
           else { x.className = 'ring' + (st === '미처리' ? ' late' : ''); x.style.borderColor = colorOf(r.author); }
           dots.append(x);
         });
-        if (list.length > 5) dots.append(h(`<b>+${list.length - 5}</b>`));
+        if (one.length > 5) dots.append(h(`<b>+${one.length - 5}</b>`));
         c.append(dots);
       }
     } else {
-      list.slice(0, max).forEach(r => {
+      one.slice(0, max).forEach(r => {
         const st = stOf(r), ch = h(`<div class="chip"></div>`);
         ch.textContent = (st === '완료' ? '✓ ' : '') + chipText(r);
         if (gone(r)) ch.classList.add('gone');
@@ -1154,7 +1168,19 @@ function monthView() {
         else { ch.classList.add('plan'); ch.style.borderColor = ch.style.color = colorOf(r.author); }
         c.append(ch);
       });
-      if (list.length > max) c.append(h(`<div class="more">+${list.length - max}건 더</div>`));
+      if (one.length > max) c.append(h(`<div class="more">+${one.length - max}건 더</div>`));
+    }
+    if (spans.length) {
+      const box = h(`<div class="evs${dot ? ' thin' : ''}"></div>`);
+      spans.slice(0, 2).forEach(r => {
+        const pos = k === r.date ? 'st' : k === r.endDate ? 'en' : 'mid';
+        const bar = h(`<div class="evb ${pos}"></div>`);
+        if (!dot && pos !== 'mid') bar.textContent = (pos === 'st' ? '📌 ' : '~ ') + (r.title || r.place || '일정');
+        bar.title = `${r.title || '일정'} (${spanTxt(r)})`;
+        box.append(bar);
+      });
+      if (spans.length > 2) box.append(h(`<div class="more">+일정 ${spans.length - 2}</div>`));
+      c.append(box);
     }
     c.onclick = () => {
       if (d.getMonth() !== mon) { S.cur = new Date(d.getFullYear(), d.getMonth(), 1); S.sel = k; renderCal(); return; }
@@ -2237,10 +2263,10 @@ const GUIDE = [
     d: '로그인하면 이 화면이 나와요. 날짜를 누르면 그날 일정이 옆(휴대폰은 아래)에 나옵니다.',
     pic: () => `<div class="gp-cal"><div class="gp-bar"><span class="gp-btn">오늘</span><span class="gp-btn">◀</span><b>12월</b><span class="gp-btn">▶</span><span class="sp"></span>${nb(4)}<span class="gp-seg"><span>주</span><span class="on">월</span><span>년</span></span>${nb(5)}<span class="gp-btn">가 글자로 보기</span></div>
       <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
-        ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}${d === 5 ? '<i class="ev"></i>' : ''}</div>${d === 3 ? nb(1) : ''}</div>`).join('')}</div>
+        ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}</div>${d >= 5 ? `<div class="gp-evb ${d === 5 ? 'st' : d === 7 ? 'en' : 'mid'}">${d === 5 ? '📌 학회' : d === 7 ? '~ 학회' : ''}</div>` : ''}${d === 3 ? nb(1) : ''}${d === 6 ? nb(8) : ''}</div>`).join('')}</div>
         <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-card dash"><span class="gp-tm">🕘 오전 9시</span> [임] 영업 <span class="gp-tag">예정</span><br><small>서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div></div></div></div></div>`,
-    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래)'],
-    tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 여러 날 일정(학회 등) · <i class="gd g"></i> 연기·보류' },
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요'],
+    tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 하루짜리 일정 · <i class="gd g"></i> 연기·보류 · <span class="gp-evline"></span> 여러 날 일정' },
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
     pic: () => `<div class="gp-pop"><div class="gp-ph">새 일정<span class="gp-x">×</span></div>
@@ -2326,6 +2352,10 @@ function openGuide(start) {
   draw();
 }
 const GUIDE_CSS = `
+.gp-evb{background:#8b5cf6;color:#fff;font-size:11px;font-weight:700;height:15px;line-height:15px;margin-top:6px;white-space:nowrap;overflow:hidden}
+.gp-evb.st{border-radius:8px 0 0 8px;margin-right:-3px;padding-left:4px;text-align:left}.gp-evb.en{border-radius:0 8px 8px 0;margin-left:-3px;padding-right:4px;text-align:right}.gp-evb.mid{height:3px;margin:12px -3px 0}
+.gp-day .nb + .nb{right:auto;left:-4px}
+.gp-evline{display:inline-block;width:26px;height:4px;background:#8b5cf6;vertical-align:middle;border-radius:2px}
 .top1 .home{cursor:pointer;flex:none}.top1 .home:hover{color:var(--pri)}
 .gbtn{border:1.5px solid #cdd9f5;background:#f3f7ff;color:var(--pri-d);font-weight:700;border-radius:20px;min-height:38px;padding:4px 14px}
 .top1 .sp{flex:1}
