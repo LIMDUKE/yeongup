@@ -180,6 +180,16 @@ span.tmchip{display:inline-block}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
 .tmsel{min-width:150px;max-width:260px;font-weight:700;color:var(--sub)}
 .tmsel.on{color:#1f55c7;border-color:#9dbaf5;background:#f3f7ff}
+.stwrap{position:sticky;top:-4px;z-index:3;background:#fff;padding:8px 0 6px;margin:0 -2px}
+.stbar2{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 10px;border-radius:12px;font-weight:700}
+.stbar2 .stl{font-size:16px}.stbar2 .sth{font-size:13px;font-weight:500;opacity:.85}.stbar2 .sp{flex:1}
+.stbar2.st-예정{background:#f6f7fb;border:1.5px dashed #9aa6bf;color:#3e4a63}
+.stbar2.st-완료{background:#e6f7ef;color:#127a52}.stbar2.st-미처리{background:#ffe9ea;color:#c22d36}
+.stbar2.st-연기,.stbar2.st-보류{background:#eee;color:#666}.stbar2.st-일정{background:#f3ecfd;color:#6b2fb3}
+.sbtn{min-height:40px !important;padding:4px 12px !important;font-size:15px;border-radius:10px;background:#fff;font-weight:700}
+.sbtn.done{border:2px dashed #19a979;color:#127a52}.sbtn.done.on{background:#19a979;color:#fff;border-style:solid}
+.sbtn.ok{border:1.5px solid #8fd4b4;color:#127a52}
+@media (max-width:640px){.stbar2 .sp{flex-basis:100%;height:0}.sbtn{flex:1;white-space:nowrap;padding:4px 6px !important;font-size:14px}}
 .kb{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;border:1px solid #ffffff99;border-radius:5px;padding:0 5px;opacity:.85}
 .dates{display:flex;gap:12px;flex-wrap:wrap}.dates > div{flex:1;min-width:180px;max-width:260px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -1494,7 +1504,7 @@ function openRecord(rec, after) {
   const locked = gone(cur);
   const editable = !locked && (!cur.id || cur.author === S.user.id || isMaster());
   const body = h(`<div>
-    <div id="stBar"></div>
+    <div id="stBar" class="stwrap"></div>
     <div class="dates"><div><label class="f">날짜</label><input type="date" name="date"></div>
       <div><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="tmP"></div></div>
       <div id="endW"><label class="f">종료일 <span class="muted" style="font-weight:400">(여러 날이면)</span></label><input type="date" name="endDate"></div></div>
@@ -1505,10 +1515,8 @@ function openRecord(rec, after) {
     </div>
     <div id="otherTxt">
       <label class="f">📝 메모</label><textarea name="memo" style="min-height:90px"></textarea>
-      <button type="button" id="doneBtn" class="donebtn"></button>
     </div>
     <label class="f">사진</label><div class="photos" id="phs"></div>
-    <div id="moveBar"></div>
     <p class="muted" style="margin-top:14px">작성자: <b>${esc(cur.author)}</b>${cur.updated ? ' · 마지막 수정 ' + esc(cur.updated.slice(0, 16)) : ''}</p>
   </div>`);
   const foot = h(`<div class="mf"><span class="st"></span>${cur.id && (cur.author === S.user.id || isMaster()) ? '<button class="btn-red btn-sm" id="del">삭제</button>' : ''}<button class="btn-pri" id="ok">${editable ? '저장하고 닫기' : '닫기'}</button></div>`);
@@ -1520,32 +1528,42 @@ function openRecord(rec, after) {
   const setSt = (t, cls) => { st.textContent = t; st.className = 'st ' + (cls || ''); };
   setSt(editable ? (cur.id ? '입력하면 자동으로 저장됩니다' : '입력을 시작하면 자동 저장됩니다') : locked ? '연기·보류된 일정이라 읽기만 가능합니다' : '다른 사람의 일정이라 읽기만 가능합니다');
 
+  /* 맨 위 상태 줄: 상태 + [완료] [날짜 옮기기] [보류] — 아래로 내려도 위에 붙어 있음 */
   function drawStatus() {
-    const sb = $('#stBar', body);
+    const sb = $('#stBar', body); sb.innerHTML = '';
     if (isEv(cur.category)) {
       const ed = F('endDate').value, sd = F('date').value;
-      sb.innerHTML = `<div class="stbar st-일정">📌 일정${ed && ed > sd ? ' · ' + esc(spanTxt({ date: sd, endDate: ed })) : ' · 하루 일정'}${ed && ed <= sd ? ' <span style="color:var(--red)">(종료일이 시작일보다 빨라요)</span>' : ''}</div>`;
+      sb.append(h(`<div class="stbar2 st-일정"><span class="stl">📌 일정</span><span class="sth">${ed && ed > sd ? esc(spanTxt({ date: sd, endDate: ed })) : '하루 일정'}${ed && ed <= sd ? ' <b style="color:var(--red)">종료일이 시작일보다 빨라요</b>' : ''}</span></div>`));
       return;
     }
     const s = cur.id ? stOf(cur) : (isSales(cur.category) ? (F('content').value.trim() ? '완료' : '예정') : (cur.done ? '완료' : '예정'));
-    sb.innerHTML = `<div class="stbar st-${s}">${ST_LABEL[s]}${locked ? ` · ${cur.status === '연기' ? '📅 ' + esc(cur.movedTo || '') + '로 옮김' : '할 일 목록으로 보냄'} · 사유: ${esc(cur.moveReason || '-')}` : s === '미처리' ? ' · 날짜가 지났어요. 결과를 적거나 날짜를 옮겨 주세요' : s === '예정' ? (isSales(cur.category) ? ' · 다녀와서 결과를 적으면 완료로 바뀝니다' : ' · 다녀와서 아래 [완료]를 눌러 주세요') : ''}</div>`;
-    const db = $('#doneBtn', body);
-    db.textContent = cur.done ? '✓ 완료됨 (누르면 취소)' : '☐ 완료 체크';
-    db.classList.toggle('on', !!cur.done); db.disabled = !editable;
+    const bar = h(`<div class="stbar2 st-${s}"><span class="stl">${ST_LABEL[s]}</span><span class="sth"></span><span class="sp"></span></div>`);
+    const hint = $('.sth', bar);
+    if (locked) hint.textContent = `${cur.status === '연기' ? '📅 ' + (cur.movedTo || '') + '로 옮김' : '할 일 목록으로 보냄'} · 사유: ${cur.moveReason || '-'}`;
+    else if (s === '미처리') hint.textContent = '날짜가 지났어요';
+    else if (s === '예정' && isSales(cur.category)) hint.textContent = '결과를 적으면 자동 완료';
+    if (editable && !locked) {
+      if (isSales(cur.category)) {
+        if (s !== '완료') { const b = h('<button type="button" class="sbtn ok">✅ 결과 쓰기</button>'); b.onclick = () => { const c = F('content'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => c.focus(), 250); }; bar.append(b); }
+      } else {
+        const b = h(`<button type="button" class="sbtn done${cur.done ? ' on' : ''}">${cur.done ? '✓ 완료됨' : '☐ 완료'}</button>`);
+        b.title = cur.done ? '누르면 완료 취소' : '다녀왔으면 누르세요';
+        b.onclick = () => { cur.done = !cur.done; changed(); };
+        bar.append(b);
+      }
+      if (cur.id && (cur.status === '예정')) {
+        const b1 = h('<button type="button" class="sbtn">📅 날짜 옮기기</button>'), b2 = h('<button type="button" class="sbtn">⏸ 보류</button>');
+        b1.onclick = () => askMove('postpone'); b2.onclick = () => askMove('hold');
+        bar.append(b1, b2);
+      }
+    }
+    sb.append(bar);
   }
-  function drawMoveBar() {
-    const mb = $('#moveBar', body); mb.innerHTML = '';
-    if (!editable || !cur.id || (cur.status !== '예정')) return;
-    const bar = h('<div class="movebar"><span class="muted">못 가게 됐나요?</span><button type="button" class="btn-sm">📅 날짜 옮기기</button><button type="button" class="btn-sm">⏸ 보류 (할 일 목록으로)</button></div>');
-    const [b1, b2] = bar.querySelectorAll('button');
-    b1.onclick = () => askMove('postpone'); b2.onclick = () => askMove('hold');
-    mb.append(bar);
-  }
+  function drawMoveBar() { drawStatus(); }
   const who = whoFields(cur, editable, () => changed(), {
     onCat: cat => {
       $('#salesTxt', body).style.display = isSales(cat) ? '' : 'none';
       $('#otherTxt', body).style.display = isSales(cat) ? 'none' : '';
-      $('#doneBtn', body).style.display = isEv(cat) ? 'none' : '';
       $('#endW', body).style.display = isEv(cat) ? '' : 'none';
       drawStatus();
       if (!isSales(cat) && !F('memo').value && (F('plan').value || F('content').value)) F('memo').value = [F('plan').value, F('content').value].filter(Boolean).join('\n');
@@ -1587,7 +1605,6 @@ function openRecord(rec, after) {
     return saving;
   }
   ['date', 'plan', 'content', 'memo'].forEach(n => F(n).addEventListener('input', changed));
-  $('#doneBtn', body).onclick = () => { if (!editable) return; cur.done = !cur.done; changed(); };
 
   /* 날짜 옮기기 / 보류 */
   function askMove(kind) {
@@ -2123,6 +2140,7 @@ function histItem(r, after) {
 async function fillHist(box, q) {
   box.innerHTML = '<div class="empty">불러오는 중…</div>';
   let list; try { list = await api('history', q); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (q.item) list = list.filter(r => (r.products || []).includes(q.item));
   box.innerHTML = '';
   if (!list.length) { box.append(h('<div class="empty">기록이 없습니다</div>')); return; }
   const real = list.filter(r => !gone(r)), prods = countBy(real, r => r.products || []);
@@ -2165,7 +2183,7 @@ function showHistPopup(q) {
 function renderHist() {
   const main = $('#main'); main.innerHTML = '';
   const q = S.histQ || {};
-  const bar = h(`<div class="bar"><select id="hc"></select><select id="hh"></select><select id="hd"></select><select id="hp"></select><select id="ha"></select><button class="btn-pri" id="hgo">조회</button></div>`);
+  const bar = h(`<div class="bar"><select id="hc"></select><select id="hh"></select><select id="hd"></select><select id="hp"></select><select id="hi"></select><select id="ha"></select><button class="btn-pri" id="hgo">조회</button></div>`);
   const sel = (id, first, opts, v) => { const s = $(id, bar); s.innerHTML = ''; s.append(new Option(first, '')); opts.forEach(o => s.append(new Option(o[1], o[0]))); s.value = opts.some(o => o[0] === v) ? v : ''; };
   const fill = (keep) => {
     const cat = $('#hc', bar).value, hn = $('#hh', bar).value, dn = keep ? (keep.dept || '') : $('#hd', bar).value, pn = keep ? (keep.professor || keep.patient || '') : $('#hp', bar).value;
@@ -2178,14 +2196,15 @@ function renderHist() {
   sel('#hc', '대분류 전체', CATS().map(c => [c, c]), q.category || '');
   sel('#hh', '병원 전체', S.master.hospitals.map(x => [x.name, x.name]), q.hospital || '');
   fill(q);
+  sel('#hi', '아이템 전체', [...new Set([...(S.master.products || []), '웰스펙트'])].sort((a, b) => a.localeCompare(b)).map(x => [x, x]), q.item || '');
   sel('#ha', '작성자 전체', S.master.users.map(u => [u, u]), q.author || '');
   $('#hc', bar).onchange = () => fill(); $('#hh', bar).onchange = () => fill(); $('#hd', bar).onchange = () => fill();
   $('#hgo', bar).onclick = () => {
     const cat = $('#hc', bar).value, pv = $('#hp', bar).value;
-    S.histQ = { category: cat, hospital: $('#hh', bar).value, dept: $('#hd', bar).value, professor: cat === '처방전' ? '' : pv, patient: cat === '처방전' ? pv : '', author: $('#ha', bar).value };
+    S.histQ = { category: cat, hospital: $('#hh', bar).value, dept: $('#hd', bar).value, professor: cat === '처방전' ? '' : pv, patient: cat === '처방전' ? pv : '', author: $('#ha', bar).value, item: $('#hi', bar).value };
     runHist();
   };
-  main.append(h('<p class="muted" style="margin:0 0 8px">대분류 → 병원 → 진료과 → (교수·환자)를 고르고 [조회]를 누르면, 사람별로 지금까지의 기록이 <b>과거부터 최근 순</b>으로 나옵니다. 계획(📝)과 결과(✅)가 함께 보여요.</p>'), bar, h('<div id="hres"></div>'));
+  main.append(h('<p class="muted" style="margin:0 0 8px">대분류 → 병원 → 진료과 → (교수·환자) → 아이템을 고르고 [조회]를 누르면, 사람별로 지금까지의 기록이 <b>과거부터 최근 순</b>으로 나옵니다. 계획(📝)과 결과(✅)가 함께 보여요.</p>'), bar, h('<div id="hres"></div>'));
   if (S.histQ) runHist(); else $('#hres').append(h('<div class="empty">예) 영업 → 서울대병원 → 흉부외과 → [조회]</div>'));
 }
 function runHist() { const box = $('#hres'); if (box) fillHist(box, S.histQ || {}); }
@@ -2291,12 +2310,12 @@ const GUIDE = [
   { k: 'done', t: '✅ 예정→완료', h: '내일 일정은 미리, 다녀오면 완료',
     d: '퇴근 전에 내일 일정을 적어 두면 "예정"이 되고, 다녀와서 결과를 적으면 "완료"로 바뀌어요.',
     pic: () => `<div class="gp-flow"><div class="gp-card dash">[임] 영업 <span class="gp-tag">예정</span><br><small>📝 샘플 전달</small></div><div class="gp-arrow">결과 적기 ${nb(1)} →</div><div class="gp-card ok">[임] 영업 <span class="gp-tag ok">✓ 완료</span><br><small>✅ 전달 완료, 추가 문의 받음</small></div></div>
-      <div class="gp-flow"><div class="gp-card dash">[임] 납품 <span class="gp-tag">예정</span></div><div class="gp-arrow">${nb(2)} →</div><div class="gp-donebtn">✓ 완료됨</div></div>
+      <div class="gp-flow"><div class="gp-stbar"><b>예정</b><span class="sp"></span><span class="gp-btn g">☐ 완료 ${nb(2)}</span><span class="gp-btn">📅 날짜 옮기기</span><span class="gp-btn">⏸ 보류</span></div><div class="gp-arrow">→</div><div class="gp-donebtn">✓ 완료됨</div></div>
       <div class="gp-flow"><div class="gp-card late">[임] 영업 <span class="gp-tag late">⚠ 미처리</span></div><div class="gp-arrow" style="color:var(--red)">${nb(3)} 날짜가 지났는데 아직 예정</div></div>`,
-    steps: ['<b>영업</b>: ✅ 결과 칸에 적기만 하면 자동으로 완료', '<b>납품 · 처방전 · 샘플</b>: 아래 초록색 <b>[완료 체크]</b> 버튼을 누르기', '날짜가 지났는데 예정으로 남아 있으면 <b>⚠ 미처리</b>로 빨갛게 보여요 → 결과를 적거나 날짜를 옮겨 주세요'] },
+    steps: ['<b>영업</b>: ✅ 결과 칸에 적기만 하면 자동으로 완료 (상태 줄의 <b>[✅ 결과 쓰기]</b>를 누르면 결과 칸으로 바로 이동)', '<b>납품 · 처방전 · 샘플</b>: 일정 창 <b>맨 위 상태 줄</b>의 <b>[☐ 완료]</b> 버튼을 누르기 (내용을 길게 써도 상태 줄은 항상 위에 붙어 있어요)', '날짜가 지났는데 예정으로 남아 있으면 <b>⚠ 미처리</b>로 빨갛게 보여요 → 결과를 적거나 날짜를 옮겨 주세요'] },
   { k: 'move', t: '🔁 못 갔을 때', h: '못 간 일정 — 지우지 말고 옮기기',
-    d: '예정 일정을 열면 아래쪽에 두 버튼이 있어요. 원래 날짜에는 흔적(회색 줄)이 남아요.',
-    pic: () => `<div class="gp-move"><span class="muted">못 가게 됐나요?</span><span class="gp-btn">📅 날짜 옮기기 ${nb(1)}</span><span class="gp-btn">⏸ 보류 (할 일 목록으로) ${nb(2)}</span></div>
+    d: '예정 일정을 열면 맨 위 상태 줄에 두 버튼이 있어요. 원래 날짜에는 흔적(회색 줄)이 남아요.',
+    pic: () => `<div class="gp-stbar"><b>예정</b><span class="sp"></span><span class="gp-btn g">☐ 완료</span><span class="gp-btn">📅 날짜 옮기기 ${nb(1)}</span><span class="gp-btn">⏸ 보류 ${nb(2)}</span></div>
       <div class="gp-l">사유 ${nb(3)}</div><div class="gp-chips"><span class="on">급한 일정</span><span>교수 부재·휴진</span><span>병원 사정</span><span>기타</span></div>
       <div class="gp-card gone">[임] 영업 연기 → 12/09<br><small>원래 날짜에 이렇게 남아요</small></div>`,
     steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜와 <b>시간</b>을 고르면 계획 내용이 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → <b>할 일 목록</b>으로 돌아가요. 다른 직원이 대신 가져갈 수도 있어요', '<b>사유</b>를 버튼으로 골라 주세요. 히스토리에 "연기 몇 회"로 남아요'] },
@@ -2321,9 +2340,9 @@ const GUIDE = [
     steps: ['맨 위에 <b>납품 장소</b>와 직원 <b>메모</b>', '<b>[공통]</b> 또는 <b>아이템 버튼</b>을 누르면 그 아이템 전용 안내로 바뀌어요 (● = 적혀 있음)', '<b>서류 작성 방법 → 납품 방법 → 사진</b> 순서. 사이트 주소를 적으면 누를 수 있는 링크가 돼요'] },
   { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
     d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
-    pic: () => `<div class="gp-move"><span class="gp-sel">영업 ▾</span><span class="gp-sel">서울대병원 ▾</span><span class="gp-sel">흉부외과 ▾</span><span class="gp-sel">교수 전체 ▾</span><span class="gp-pbtn">조회 ${nb(1)}</span></div>
+    pic: () => `<div class="gp-move"><span class="gp-sel">영업 ▾</span><span class="gp-sel">서울대병원 ▾</span><span class="gp-sel">흉부외과 ▾</span><span class="gp-sel">교수 전체 ▾</span><span class="gp-sel">아이템 전체 ▾</span><span class="gp-pbtn">조회 ${nb(1)}</span></div>
       <div class="gp-card plain"><b>홍길동 교수</b> <span class="gp-tag ok">12건</span> <span class="gp-tag">연기 1회</span> ${nb(2)}<div class="gp-hi"><b>25.03.02</b> 📝 카탈로그 전달<br>✅ 전달, 다음 달 재방문</div><div class="gp-hi"><b>25.04.10</b> 📝 샘플 회수 …</div></div>`,
-    steps: ['위에서 대분류·병원·진료과(·교수/환자·작성자)를 고르고 <b>조회</b>. 아무것도 안 고르면 전체', '교수 이름을 누르면 펼쳐져요. <b>📝 계획</b>과 <b>✅ 결과</b>가 같이 보여요'] },
+    steps: ['위에서 대분류·병원·진료과·교수/환자·<b>아이템</b>·작성자를 골라 <b>조회</b>. 아무것도 안 고르면 전체. 아이템을 고르면 그 아이템이 들어간 기록만 나와요', '교수 이름을 누르면 펼쳐져요. <b>📝 계획</b>과 <b>✅ 결과</b>가 같이 보여요'] },
   { k: 'key', t: '⌨️ 단축키', h: 'PC 단축키',
     d: '마우스로 일일이 누르지 않아도 돼요. 휴대폰은 버튼을 누르면 됩니다.',
     pic: () => `<div class="gp-keys"><div><kbd>F2</kbd> 또는 <kbd>Ctrl</kbd>+<kbd>S</kbd><span>열려 있는 창 <b>저장하고 닫기</b></span></div><div><kbd>Esc</kbd><span>창 <b>닫기</b> (적은 내용은 자동 저장)</span></div><div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd><span>화면이 예전 모습이면 <b>새로고침</b></span></div></div>`,
@@ -2355,6 +2374,7 @@ function openGuide(start) {
   draw();
 }
 const GUIDE_CSS = `
+.gp-stbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff;border:1.5px dashed #9aa6bf;border-radius:10px;padding:6px 8px;flex:1;min-width:240px}.gp-stbar .sp{flex:1}.gp-btn.g{border:2px dashed #19a979;color:#127a52;font-weight:700}
 .gp-dd{color:#1f55c7;font-weight:700;background:#f3f7ff !important}
 .gp-evb{background:#8b5cf6;color:#fff;font-size:11px;font-weight:700;height:15px;line-height:15px;margin-top:6px;white-space:nowrap;overflow:hidden}
 .gp-evb.st{border-radius:8px 0 0 8px;margin-right:-3px;padding-left:4px;text-align:left}.gp-evb.en{border-radius:0 8px 8px 0;margin-left:-3px;padding-right:4px;text-align:right}.gp-evb.mid{height:3px;margin:12px -3px 0}
