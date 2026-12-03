@@ -229,6 +229,7 @@ table.u td,table.u th{padding:10px;border-bottom:1px solid var(--line);text-alig
   .row2{grid-template-columns:1fr}
 }
 </style>
+<style id="gcss"></style>
 </head>
 <body>
 <div id="app"></div>
@@ -955,7 +956,9 @@ function renderShell() {
   if (!API_URL) app.append(h(`<div class="demo">체험 모드 · 기록은 이 기기에만 저장돼요</div>`));
   const tabs = [['cal', '📅 달력'], ['hosp', '🏥 병원·교수'], ['deliv', '📦 납품'], ['hist', '📖 히스토리']];
   if (isMaster()) tabs.push(['admin', '⚙️ 관리']); else if (S.tab === 'admin') S.tab = 'cal';
-  const hd = h(`<header class="top"><div class="top1"><h1>📒 영업일지</h1><button class="who btn-sm"></button></div><nav class="tabs"></nav></header>`);
+  const hd = h(`<header class="top"><div class="top1"><h1 class="home" title="달력(월) 처음 화면으로">📒 영업일지</h1><button class="gbtn" type="button">❓ 사용법</button><span class="sp"></span><button class="who btn-sm"></button></div><nav class="tabs"></nav></header>`);
+  $('.home', hd).onclick = () => { S.tab = 'cal'; S.view = 'month'; S.cur = new Date(); S.sel = today(); renderShell(); };
+  $('.gbtn', hd).onclick = () => openGuide(S.tab === 'cal' ? 'cal' : S.tab);
   $('.who', hd).textContent = `👤 ${S.user.id}${isMaster() ? ' (관리자)' : ''}`;
   $('.who', hd).onclick = openMe;
   tabs.forEach(([k, t]) => { const b = h(`<button>${t}</button>`); if (S.tab === k) b.classList.add('on'); b.onclick = () => { S.tab = k; renderShell(); }; $('.tabs', hd).append(b); });
@@ -2200,6 +2203,153 @@ async function renderAdmin() {
   main.append(add, h('<h3>계정 목록</h3>'), tb, pr, ca, ho, h(`<p class="muted" style="margin-top:16px">· 모든 기록은 구글 시트에 쌓이며, 관리자는 시트에서 직접 보거나 엑셀로 내려받을 수 있습니다.<br>· 퇴사자는 '사용중지'하면 로그인이 막히고, 그동안 쓴 기록은 그대로 남습니다.</p>`));
 }
 
+/* ---------- 사용법 ---------- */
+const nb = n => `<i class="nb">${n}</i>`;
+const GUIDE = [
+  { k: 'cal', t: '📅 달력', h: '처음 화면 — 한눈에 보기',
+    d: '로그인하면 이 화면이 나와요. 날짜를 누르면 그날 일정이 옆(휴대폰은 아래)에 나옵니다.',
+    pic: () => `<div class="gp-cal"><div class="gp-bar"><span class="gp-btn">오늘</span><span class="gp-btn">◀</span><b>12월</b><span class="gp-btn">▶</span><span class="sp"></span>${nb(4)}<span class="gp-seg"><span>주</span><span class="on">월</span><span>년</span></span>${nb(5)}<span class="gp-btn">가 글자로 보기</span></div>
+      <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
+        ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}${d === 5 ? '<i class="ev"></i>' : ''}</div>${d === 3 ? nb(1) : ''}</div>`).join('')}</div>
+        <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-card dash">[임] 영업 <span class="gp-tag">예정</span><br><small>서울대병원 / 흉부외과</small></div></div></div></div></div>`,
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)'],
+    tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 여러 날 일정(학회 등) · <i class="gd g"></i> 연기·보류' },
+  { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
+    d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
+    pic: () => `<div class="gp-pop"><div class="gp-ph">새 일정<span class="gp-x">×</span></div>
+      <div class="gp-l">대분류 ${nb(1)}</div><div class="gp-chips"><span class="on">영업</span><span>납품</span><span>처방전</span><span>샘플</span><span>일정</span></div>
+      <div class="gp-l">아이템 ${nb(2)}</div><div class="gp-chips"><span class="on">✓ 클리어페트라</span><span>HP</span><span class="more">＋ 5개 더보기</span></div>
+      <div class="gp-l">병원명 ${nb(3)}</div><div class="gp-in">서울</div><div class="gp-chips"><span>서울대병원</span><span>서울성모병원</span></div>
+      <div class="gp-l">📝 계획 ${nb(4)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
+      <div class="gp-l">✅ 결과 ${nb(5)}</div><div class="gp-in big gray">다녀와서 적기</div>
+      <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(6)}</span></div></div>`,
+    steps: ['<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th></tr>
+      <tr><td>아이템</td><td>선택</td><td>선택</td><td>웰스펙트 고정</td><td>선택 + 규격</td><td>선택</td></tr>
+      <tr><td>병원</td><td>○</td><td>○</td><td>○</td><td>○</td><td>－</td></tr>
+      <tr><td>진료과</td><td>○</td><td>－</td><td>○</td><td>○</td><td>여러 개</td></tr>
+      <tr><td>사람</td><td>교수</td><td>－</td><td>환자 + 신규/재환/재등록</td><td>－</td><td>참석자</td></tr>
+      <tr><td>내용</td><td>계획 / 결과</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>행사명·장소·메모, 종료일</td></tr></table>` },
+  { k: 'done', t: '✅ 예정→완료', h: '내일 일정은 미리, 다녀오면 완료',
+    d: '퇴근 전에 내일 일정을 적어 두면 "예정"이 되고, 다녀와서 결과를 적으면 "완료"로 바뀌어요.',
+    pic: () => `<div class="gp-flow"><div class="gp-card dash">[임] 영업 <span class="gp-tag">예정</span><br><small>📝 샘플 전달</small></div><div class="gp-arrow">결과 적기 ${nb(1)} →</div><div class="gp-card ok">[임] 영업 <span class="gp-tag ok">✓ 완료</span><br><small>✅ 전달 완료, 추가 문의 받음</small></div></div>
+      <div class="gp-flow"><div class="gp-card dash">[임] 납품 <span class="gp-tag">예정</span></div><div class="gp-arrow">${nb(2)} →</div><div class="gp-donebtn">✓ 완료됨</div></div>
+      <div class="gp-flow"><div class="gp-card late">[임] 영업 <span class="gp-tag late">⚠ 미처리</span></div><div class="gp-arrow" style="color:var(--red)">${nb(3)} 날짜가 지났는데 아직 예정</div></div>`,
+    steps: ['<b>영업</b>: ✅ 결과 칸에 적기만 하면 자동으로 완료', '<b>납품 · 처방전 · 샘플</b>: 아래 초록색 <b>[완료 체크]</b> 버튼을 누르기', '날짜가 지났는데 예정으로 남아 있으면 <b>⚠ 미처리</b>로 빨갛게 보여요 → 결과를 적거나 날짜를 옮겨 주세요'] },
+  { k: 'move', t: '🔁 못 갔을 때', h: '못 간 일정 — 지우지 말고 옮기기',
+    d: '예정 일정을 열면 아래쪽에 두 버튼이 있어요. 원래 날짜에는 흔적(회색 줄)이 남아요.',
+    pic: () => `<div class="gp-move"><span class="muted">못 가게 됐나요?</span><span class="gp-btn">📅 날짜 옮기기 ${nb(1)}</span><span class="gp-btn">⏸ 보류 (할 일 목록으로) ${nb(2)}</span></div>
+      <div class="gp-l">사유 ${nb(3)}</div><div class="gp-chips"><span class="on">급한 일정</span><span>교수 부재·휴진</span><span>병원 사정</span><span>기타</span></div>
+      <div class="gp-card gone">[임] 영업 연기 → 12/09<br><small>원래 날짜에 이렇게 남아요</small></div>`,
+    steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜에 계획 내용 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → <b>할 일 목록</b>으로 돌아가요. 다른 직원이 대신 가져갈 수도 있어요', '<b>사유</b>를 버튼으로 골라 주세요. 히스토리에 "연기 몇 회"로 남아요'] },
+  { k: 'todo', t: '📋 할 일', h: '할 일 — 누가 갈지 정해지지 않은 일',
+    d: '누구나 할 일을 올릴 수 있고, 갈 수 있는 사람이 가져가요. 가져가면 그 사람 달력에 예정으로 들어가요.',
+    pic: () => `<div class="gp-todo"><div class="gp-th">▾ 📋 할 일 <span class="muted">대기 1 · 진행 1</span><span class="sp"></span><span class="gp-pbtn">＋ 할 일 추가 ${nb(1)}</span></div>
+      <div class="gp-ti"><span class="gp-due">~12/5(금)</span> <b>최양규 교수님 카탈로그 전달</b> ${nb(2)}<br><small>강동성심병원 / 비뇨의학과 · 담당자 없음</small></div>
+      <div class="gp-ti taken"><s><b>서울대병원 샘플 회수</b></s> ${nb(3)}<br><small>→ [김] 김영업 가져감</small></div></div>
+      <div class="gp-move"><span class="gp-pbtn">🙋 내가 가져가기</span><span class="muted">→ 날짜 고르기 → 내 달력에 예정으로 들어감</span></div>`,
+    steps: ['<b>＋ 할 일 추가</b>: 내용, 대분류, 병원, <b>기한</b>(오늘·이번 주·다음 주·이번 달), 사진', '할 일을 누르고 <b>🙋 내가 가져가기</b> → 갈 날짜 고르기', '누가 가져가면 <s>줄이 그어지고</s> 이름이 붙어요. 사정이 생기면 다른 사람이 <b>대신 가져오기</b> 할 수 있어요'],
+    tip: 'PC에서는 할 일이 달력 오른쪽 위에, 휴대폰에서는 달력 위 한 줄로 접혀 있어요 (눌러서 펼치기).' },
+  { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
+    d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
+    pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>
+      <div class="gp-dept">흉부외과 · 교수 2명 <span class="gp-btn">📖 과 히스토리 ${nb(3)}</span></div><div class="gp-pl"><b>홍길동</b> 교수 <small>화·목 오전</small><span class="sp"></span><span class="gp-btn">소개</span><span class="gp-btn">수정 ${nb(2)}</span></div></div>`,
+    steps: ['<b>병원 정보 수정</b>: 진료시간표 주소, 홈페이지, 메모', '교수 <b>수정</b>: 교수 소개 페이지 주소, 진료 요일 메모', '📖 버튼으로 병원 · 과 · 교수별 <b>지금까지 기록</b>을 바로 봐요'] },
+  { k: 'deliv', t: '📦 납품', h: '납품 — 병원별 납품 방법 정리',
+    d: '병원마다 납품 장소, 서류, 방법을 적어 두면 납품 일정을 쓸 때 자동으로 보여줘요.',
+    pic: () => `<div class="gp-pop"><div class="gp-ph">📦 서울대병원 납품 정보<span class="gp-x">×</span></div><div class="gp-l">📍 납품 장소 · 📝 메모 ${nb(1)}</div><div class="gp-in">본관 지하 1층 물류팀</div>
+      <div class="gp-l">아이템별 안내 ${nb(2)}</div><div class="gp-chips"><span class="on">● 공통</span><span>● 카테터</span><span>HP</span><span class="more">＋ 새 아이템</span></div>
+      <div class="gp-l">📄 서류 → 🚚 납품 방법 → 🖼 사진 ${nb(3)}</div><div class="gp-in big">1. 구매사이트 접속 → 납품명세서 출력…</div></div>`,
+    steps: ['맨 위에 <b>납품 장소</b>와 직원 <b>메모</b>', '<b>[공통]</b> 또는 <b>아이템 버튼</b>을 누르면 그 아이템 전용 안내로 바뀌어요 (● = 적혀 있음)', '<b>서류 작성 방법 → 납품 방법 → 사진</b> 순서. 사이트 주소를 적으면 누를 수 있는 링크가 돼요'] },
+  { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
+    d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
+    pic: () => `<div class="gp-move"><span class="gp-sel">영업 ▾</span><span class="gp-sel">서울대병원 ▾</span><span class="gp-sel">흉부외과 ▾</span><span class="gp-sel">교수 전체 ▾</span><span class="gp-pbtn">조회 ${nb(1)}</span></div>
+      <div class="gp-card plain"><b>홍길동 교수</b> <span class="gp-tag ok">12건</span> <span class="gp-tag">연기 1회</span> ${nb(2)}<div class="gp-hi"><b>25.03.02</b> 📝 카탈로그 전달<br>✅ 전달, 다음 달 재방문</div><div class="gp-hi"><b>25.04.10</b> 📝 샘플 회수 …</div></div>`,
+    steps: ['위에서 대분류·병원·진료과(·교수/환자·작성자)를 고르고 <b>조회</b>. 아무것도 안 고르면 전체', '교수 이름을 누르면 펼쳐져요. <b>📝 계획</b>과 <b>✅ 결과</b>가 같이 보여요'] },
+  { k: 'key', t: '⌨️ 단축키', h: 'PC 단축키',
+    d: '마우스로 일일이 누르지 않아도 돼요. 휴대폰은 버튼을 누르면 됩니다.',
+    pic: () => `<div class="gp-keys"><div><kbd>F2</kbd> 또는 <kbd>Ctrl</kbd>+<kbd>S</kbd><span>열려 있는 창 <b>저장하고 닫기</b></span></div><div><kbd>Esc</kbd><span>창 <b>닫기</b> (적은 내용은 자동 저장)</span></div><div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd><span>화면이 예전 모습이면 <b>새로고침</b></span></div></div>`,
+    steps: [] },
+  { k: 'admin', t: '⚙️ 관리', h: '관리자 전용', master: true,
+    d: '직원 계정, 아이템·대분류 목록, 공휴일을 관리해요.',
+    pic: () => `<div class="gp-card plain"><b>👤 직원 계정 만들기</b> ${nb(1)}<div class="gp-move"><span class="gp-in">홍길동</span><span class="gp-in">1234</span><span class="gp-pbtn">만들기</span></div>
+      <div class="gp-pl"><b>김영업</b> 직원<span class="sp"></span><span class="gp-btn">이름 바꾸기</span><span class="gp-btn">비밀번호 초기화</span><span class="gp-btn">사용중지 ${nb(2)}</span><span class="gp-btn red">삭제</span></div></div>`,
+    steps: ['이름 + 초기 비밀번호로 계정을 만들고 직원에게 알려 주세요. 직원은 <b>👤 내 이름 → 비밀번호 변경</b>', '퇴사자는 <b>사용중지</b>(기록은 남음). 아이템·대분류·공휴일 목록도 여기서 관리'] }
+];
+function openGuide(start) {
+  const list = GUIDE.filter(g => !g.master || isMaster());
+  let cur = start || list[0].k;
+  const body = h('<div class="guide"><div class="gtabs"></div><div class="gbody"></div></div>');
+  const draw = () => {
+    const tabs = $('.gtabs', body); tabs.innerHTML = '';
+    list.forEach(g => { const b = h('<button type="button"></button>'); b.textContent = g.t; b.classList.toggle('on', g.k === cur); b.onclick = () => { cur = g.k; draw(); $('.mb', m.el).scrollTop = 0; }; tabs.append(b); });
+    const g = list.find(x => x.k === cur), i = list.indexOf(g);
+    const gb = $('.gbody', body);
+    gb.innerHTML = `<h3 class="gh">${g.h}</h3><p class="gd0">${g.d}</p><div class="gpic">${g.pic()}</div>
+      ${g.steps.length ? `<ol class="gsteps">${g.steps.map((s, j) => `<li>${nb(j + 1)}<span>${s}</span></li>`).join('')}</ol>` : ''}
+      ${g.extra ? `<div class="gextra">${g.extra()}</div>` : ''}${g.tip ? `<p class="gtip">💡 ${g.tip}</p>` : ''}
+      <div class="gnav">${i > 0 ? `<button type="button" class="btn-sm" id="gp">◀ ${list[i - 1].t}</button>` : '<span></span>'}${i < list.length - 1 ? `<button type="button" class="btn-pri btn-sm" id="gn">다음: ${list[i + 1].t} ▶</button>` : ''}</div>`;
+    const p = $('#gp', gb), n = $('#gn', gb);
+    if (p) p.onclick = () => { cur = list[i - 1].k; draw(); $('.mb', m.el).scrollTop = 0; };
+    if (n) n.onclick = () => { cur = list[i + 1].k; draw(); $('.mb', m.el).scrollTop = 0; };
+  };
+  const m = modal({ title: '❓ 영업일지 사용법', body, wide: true });
+  draw();
+}
+const GUIDE_CSS = `
+.top1 .home{cursor:pointer;flex:none}.top1 .home:hover{color:var(--pri)}
+.gbtn{border:1.5px solid #cdd9f5;background:#f3f7ff;color:var(--pri-d);font-weight:700;border-radius:20px;min-height:38px;padding:4px 14px}
+.top1 .sp{flex:1}
+.gtabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px;position:sticky;top:-4px;background:#fff;padding:6px 0;z-index:2;border-bottom:1px solid var(--line)}
+.gtabs button{min-height:38px;padding:4px 12px;border-radius:20px;font-size:15px;background:#f5f7fb}
+.gtabs button.on{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:700}
+.gh{font-size:21px;margin:14px 0 4px}.gd0{margin:0 0 10px;color:#3a4256;line-height:1.6}
+.gpic{background:#eef2f8;border-radius:14px;padding:14px;margin:6px 0 12px;font-size:14px;overflow-x:auto}
+.nb{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#e0464e;color:#fff;font-style:normal;font-weight:800;font-size:13px;margin:0 3px;flex:none;vertical-align:middle;box-shadow:0 0 0 2px #fff}
+.gsteps{list-style:none;padding:0;margin:0}.gsteps li{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px dashed var(--line);line-height:1.55}.gsteps li .nb{margin-top:2px}
+.gtip{background:#fff8e6;border-radius:10px;padding:10px 12px;line-height:1.6}
+.gnav{display:flex;justify-content:space-between;margin-top:16px}
+.gd{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin:0 2px}.gd.r{border:2px solid #2f6fed;box-sizing:border-box}.gd.f{background:#2f6fed}.gd.ev{background:#8b5cf6;border-radius:2px}.gd.g{background:#c5c9d2}
+.gp-bar,.gp-move{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.gp-bar .sp,.gp-card .sp,.gp-pl .sp,.gp-th .sp{flex:1}
+.gp-btn,.gp-sel{background:#fff;border:1px solid #cfd5e1;border-radius:8px;padding:3px 9px;white-space:nowrap}.gp-btn.red{color:var(--red)}
+.gp-pbtn{background:var(--pri);color:#fff;border-radius:8px;padding:4px 10px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center}
+.gp-seg{display:inline-flex;border:1px solid #cfd5e1;border-radius:8px;overflow:hidden;background:#fff}.gp-seg span{padding:3px 9px}.gp-seg .on{background:var(--pri);color:#fff}
+.gp-row{display:flex;gap:10px;flex-wrap:wrap}
+.gp-grid{display:grid;grid-template-columns:repeat(7,1fr);align-content:start;align-self:flex-start;gap:2px;background:#fff;border-radius:10px;padding:6px;flex:3;min-width:260px}
+.gp-dow{text-align:center;font-weight:700;font-size:12px;color:var(--sub)}
+.gp-day{position:relative;text-align:center;padding:6px 0 4px;border-radius:6px;min-height:46px}.gp-day.sel{box-shadow:inset 0 0 0 2px var(--pri);background:#e6eeff}
+.gp-day .nb{position:absolute;right:-4px;top:-6px}
+.gp-dots{display:flex;gap:3px;justify-content:center;margin-top:4px}.gp-dots i{width:7px;height:7px;border-radius:50%;display:block}.gp-dots .f{background:#2f6fed}.gp-dots .r{border:2px solid #2f6fed;box-sizing:border-box;width:8px;height:8px}.gp-dots .ev{background:#8b5cf6;border-radius:2px}
+.gp-side{flex:2;min-width:200px;display:flex;flex-direction:column;gap:6px}
+.gp-mini{background:#fff;border-radius:10px;padding:8px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}.gp-mini .gp-card{align-self:stretch}
+.gp-card{background:#fff;border-radius:10px;padding:8px 10px;border-left:4px solid #2f6fed;line-height:1.5}
+.gp-card.dash{border:1.5px dashed #b7c0d1;border-left:4px solid #2f6fed}.gp-card.ok{border-left-color:#19a979}.gp-card.late{border:1.5px solid #f3b5b9;border-left:4px solid #e0464e}.gp-card.gone{opacity:.6;text-decoration:line-through;border-left-color:#aaa;margin-top:8px}
+.gp-card.plain{border-left:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.gp-tag{font-size:12px;border:1.5px dashed #7c8aa5;border-radius:10px;padding:0 6px;color:#4a5670}.gp-tag.ok{border:none;background:#e6f7ef;color:#127a52}.gp-tag.late{border:none;background:#ffe9ea;color:#c22d36}
+.gp-pop{background:#fff;border-radius:12px;padding:10px 12px;max-width:520px;margin:0 auto;box-shadow:0 4px 18px #0002}
+.gp-ph{font-weight:800;display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}.gp-x{background:#f1f3f7;border-radius:50%;width:24px;text-align:center}
+.gp-l{font-weight:700;margin:8px 0 4px;display:flex;align-items:center}
+.gp-chips{display:flex;gap:5px;flex-wrap:wrap}.gp-chips span{border:1px solid #cfd5e1;border-radius:14px;padding:2px 10px;background:#f5f7fb;font-size:13px}.gp-chips .on{background:var(--pri);color:#fff;border-color:var(--pri)}.gp-chips .more{border-style:dashed;background:#fff;color:var(--sub)}
+.gp-in{border:1.5px solid #cfd5e1;border-radius:8px;padding:5px 8px;background:#fff;margin-bottom:4px}.gp-in.big{min-height:40px}.gp-in.gray{color:#aab}
+.gp-foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.gp-foot kbd,.gp-keys kbd{background:#fff;color:#333;border:1px solid #bbb;border-bottom-width:3px;border-radius:5px;padding:0 6px;font-size:12px;margin-left:4px;font-family:inherit}
+.gp-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.gp-flow .gp-card{flex:1;min-width:150px}
+.gp-arrow{font-weight:800;color:var(--pri-d);display:flex;align-items:center}
+.gp-donebtn{background:#19a979;color:#fff;border-radius:8px;padding:6px 14px;font-weight:700}
+.gp-todo{background:#fff;border-radius:10px;padding:8px 10px;margin-bottom:8px}.gp-th{display:flex;align-items:center;gap:6px;font-weight:800;margin-bottom:4px}
+.gp-ti{border-top:1px dashed var(--line);padding:6px 2px;line-height:1.5}.gp-ti.taken{color:#8a93a6}
+.gp-due{font-size:12px;background:#eef2fb;color:#1f55c7;border-radius:10px;padding:0 6px;font-weight:700}
+.gp-links{width:100%;display:flex;gap:5px;flex-wrap:wrap}.gp-links span{background:#f3f7ff;border:1px solid #cdd9f5;border-radius:8px;padding:2px 8px;font-size:13px;color:var(--pri-d)}
+.gp-dept{width:100%;background:#f1f4fa;border-radius:8px;padding:4px 8px;display:flex;align-items:center;gap:6px}
+.gp-pl{width:100%;display:flex;align-items:center;gap:6px;border-top:1px dashed var(--line);padding-top:6px;flex-wrap:wrap}
+.gp-hi{width:100%;border-top:1px dashed var(--line);padding:5px 0;line-height:1.5}
+.gp-keys{display:flex;flex-direction:column;gap:10px}.gp-keys div{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:10px 12px;flex-wrap:wrap}.gp-keys kbd{font-size:16px;padding:2px 10px}.gp-keys span{margin-left:6px}
+.gp-tbl{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:10px;overflow:hidden}.gp-tbl th,.gp-tbl td{border:1px solid var(--line);padding:5px 6px;text-align:center}.gp-tbl td:first-child{font-weight:700;background:#f6f7fa}
+.gextra{overflow-x:auto;margin-top:10px}
+`;
+
+document.getElementById('gcss').textContent = GUIDE_CSS;
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
   if (d.master && (d.master.ver || 0) < 6 && !document.querySelector('.oldsrv')) {
