@@ -159,6 +159,8 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .cat.c5,.pick button.c5.on{color:#6b2fb3;background:#f3ecfd;border-color:#c9a8f0}
 .st-일정{background:#f3ecfd;color:#6b2fb3}
 .dots i.ev{background:#8b5cf6;border-radius:2px}.chip.evc{background:#8b5cf6}.lg2 i.ev{background:#8b5cf6;border-radius:2px}
+.cat.c6,.pick button.c6.on{color:#0e7490;background:#e6f6fa;border-color:#8fd0e0}
+.pick button.more{border-style:dashed;background:#fff;color:var(--sub);font-weight:700}
 .kb{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;border:1px solid #ffffff99;border-radius:5px;padding:0 5px;opacity:.85}
 .dates{display:flex;gap:12px;flex-wrap:wrap}.dates > div{flex:1;min-width:180px;max-width:260px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -241,7 +243,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
   records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
-    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명']] },
+    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시'],
     ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진'],['delivItemDocs','아이템별서류']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
@@ -252,9 +254,9 @@ var TABLES = {
   todos: { sheet: '할일', cols: [['id','ID'],['title','할 일'],['category','대분류'],['products','아이템'],['hospital','병원'],['dept','진료과'],['professor','교수'],['patient','환자'],['rxType','처방종류'],
     ['due','기한'],['dueLabel','기한표시'],['createdBy','등록자'],['created','등록일시'],['assignee','담당자'],['recordId','일정ID'],['status','상태'],['log','이력'],['updated','수정일시'],['deleted','삭제'],['doneAt','완료일시'],['photos','사진']] }
 };
-var BASE_CATS = ['영업', '처방전', '납품', '일정'];
+var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정'];
 var RX_ITEM = '웰스펙트';
-var SERVER_VER = 5; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 6; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -281,11 +283,11 @@ function makeCore(rawStore, env) {
   function findPatient(h, n) { return find('patients', function (p) { return p.hospital === h && p.name === n; }); }
   function checkPw(pw) { if (String(pw || '').length < 4) throw err('비밀번호는 4자리 이상으로 해주세요'); }
   function parseJ(s) { try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-  function isSales(cat) { return cat !== '처방전' && cat !== '납품' && cat !== '일정'; }
+  function isSales(cat) { return cat !== '처방전' && cat !== '납품' && cat !== '일정' && cat !== '샘플'; }
   function toRecord(r) {
     return { id: r.id, date: r.date, category: r.category || '영업', products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, patient: r.patient, rxType: r.rxType, plan: r.plan, content: r.content, photos: parseJ(r.photos),
-      status: r.status || '완료', todoId: r.todoId, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, created: r.created, updated: r.updated };
+      status: r.status || '완료', todoId: r.todoId, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, attendees: splitList(r.attendees), spec: splitList(r.spec), created: r.created, updated: r.updated };
   }
   function toTodo(t) {
     return { id: t.id, title: t.title, category: t.category || '영업', products: splitList(t.products), hospital: t.hospital, dept: t.dept, professor: t.professor,
@@ -386,7 +388,8 @@ function makeCore(rawStore, env) {
     var d = { date: clean(r.date), category: cat, products: cat === '처방전' ? RX_ITEM : joinList(r.products), hospital: ev ? '' : clean(r.hospital),
       dept: cat === '납품' ? '' : ev ? joinList(r.dept) : clean(r.dept), professor: isSales(cat) ? clean(r.professor) : '', patient: cat === '처방전' ? clean(r.patient) : '',
       rxType: cat === '처방전' ? clean(r.rxType) : '', plan: String(r.plan == null ? '' : r.plan), content: String(r.content == null ? '' : r.content), updated: env.now(),
-      endDate: ev ? clean(r.endDate) : '', place: ev ? clean(r.place) : '', title: ev ? clean(r.title) : '' };
+      endDate: ev ? clean(r.endDate) : '', place: ev ? clean(r.place) : '', title: ev ? clean(r.title) : '',
+      attendees: ev ? joinList(r.attendees) : '', spec: cat === '샘플' ? joinList(r.spec) : '' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) throw err('날짜가 올바르지 않습니다');
     if (d.endDate && (!/^\d{4}-\d{2}-\d{2}$/.test(d.endDate) || d.endDate <= d.date)) d.endDate = '';
     /* 상태: 영업은 결과를 적으면 자동 완료, 처방전·납품은 완료 체크, 일정(학회 등)은 상태 없음 */
@@ -567,7 +570,12 @@ function makeCore(rawStore, env) {
       depts: (function () {
         var set = {};
         store.all('professors').concat(store.all('patients')).forEach(function (p) { if (p.dept) set[p.dept] = 1; });
-        store.all('records').forEach(function (r) { if (r.category === '일정' && r.deleted !== 'Y') splitList(r.dept).forEach(function (x) { set[x] = 1; }); });
+        store.all('records').forEach(function (r) { if (r.deleted !== 'Y') splitList(r.dept).forEach(function (x) { set[x] = 1; }); });
+        return Object.keys(set).sort();
+      })(),
+      specs: (function () {
+        var set = {};
+        store.all('records').forEach(function (r) { if (r.deleted !== 'Y') splitList(r.spec).forEach(function (x) { set[x] = 1; }); });
         return Object.keys(set).sort();
       })(),
       categories: BASE_CATS.concat(store.all('categories').map(function (x) { return x.name; }).filter(function (n) { return BASE_CATS.indexOf(n) < 0; }))
@@ -795,7 +803,7 @@ function makeCore(rawStore, env) {
 <script>
 /* ===== 체험 모드 (API_URL 이 비어 있을 때만 사용) ===== */
 const Demo = (() => {
-  const KEY = 'yj_demo_v5';
+  const KEY = 'yj_demo_v6';
   let db, photos = {};
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!db) db = {};
@@ -971,13 +979,13 @@ function openMe() {
 }
 
 /* ---------- 공통: 대분류·상태 ---------- */
-const BASE = ['영업', '처방전', '납품', '일정'];
+const BASE = ['영업', '납품', '처방전', '샘플', '일정'];
 const RX_TYPES = ['신규', '재환', '재등록'];
 const CATS = () => (S.master.categories && S.master.categories.length) ? S.master.categories : BASE;
-const isSales = c => c !== '처방전' && c !== '납품' && c !== '일정';
+const isSales = c => c !== '처방전' && c !== '납품' && c !== '일정' && c !== '샘플';
 const isEv = c => c === '일정';
 const spanTxt = r => r.endDate && r.endDate > r.date ? `${r.date.slice(5).replace('-', '/')} ~ ${r.endDate.slice(5).replace('-', '/')} (${Math.round((pd(r.endDate) - pd(r.date)) / 864e5) + 1}일)` : '';
-const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5' };
+const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5', '샘플': 'c6' };
 const catTag = c => `<span class="cat ${CAT_CLS[c] || 'c4'}">${esc(c || '영업')}</span>`;
 const today = () => ymd(new Date());
 const stOf = r => r.category === '일정' || r.status === '일정' ? '일정' : (r.status === '예정' && r.date < today()) ? '미처리' : (r.status || '완료');
@@ -985,7 +993,7 @@ const ST_LABEL = { '예정': '예정', '완료': '✓ 완료', '미처리': '⚠
 const stTag = r => { const s = stOf(r); return `<span class="st-${s}">${ST_LABEL[s]}${s === '연기' && r.movedTo ? ' → ' + esc(r.movedTo.slice(5).replace('-', '/')) : ''}</span>`; };
 const gone = r => r.status === '연기' || r.status === '보류';
 const ini = name => `[${String(name || '?').charAt(0)}]`;
-const whoLine = r => r.category === '일정' ? [r.title, r.place && '📍 ' + r.place, r.dept, spanTxt(r)].filter(Boolean).join(' / ') : r.category === '처방전'
+const whoLine = r => r.category === '일정' ? [r.title, r.place && '📍 ' + r.place, r.dept, spanTxt(r), (r.attendees || []).length && '👥 ' + r.attendees.join(', ')].filter(Boolean).join(' / ') : r.category === '샘플' ? [r.hospital, r.dept, (r.spec || []).length && '규격 ' + r.spec.join(', ')].filter(Boolean).join(' / ') : r.category === '처방전'
   ? [r.hospital, r.dept, r.patient && r.patient + ' 환자', r.rxType].filter(Boolean).join(' / ')
   : r.category === '납품' ? (r.hospital || '') : [r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ');
 function chipText(r) { if (r.category === '일정') return `${ini(r.author)} 📌 ${r.title || r.place || (r.products || []).join(' ') || '일정'}`; return `${ini(r.author)} ${[...(r.products || []), r.hospital].filter(Boolean).join(' ') || r.plan || r.content.split('\n')[0] || r.category || ''}`; }
@@ -1202,11 +1210,48 @@ const deptsOf = (hn, cat) => [...new Set((cat === '처방전' ? (S.master.patien
 const profsOf = (hn, dn) => S.master.professors.filter(p => p.hospital === hn && (!dn || p.dept === dn)).sort((a, b) => a.name.localeCompare(b.name));
 const patsOf = (hn, dn) => (S.master.patients || []).filter(p => p.hospital === hn && (!dn || p.dept === dn)).sort((a, b) => a.name.localeCompare(b.name));
 function datalist(id, arr) { const dl = h(`<datalist id="${id}"></datalist>`); [...new Set(arr.filter(Boolean))].forEach(v => { const o = document.createElement('option'); o.value = v; dl.append(o); }); return dl; }
-function pickRow(items, active, onPick, max = 14) {
-  const row = h('<div class="pick"></div>');
-  items.slice(0, max).forEach(it => { const b = h('<button type="button"></button>'); b.textContent = it.label; if (it.value === active) b.classList.add('on'); b.onclick = () => onPick(it); row.append(b); });
-  if (items.length > max) row.append(h(`<span class="muted" style="align-self:center">외 ${items.length - max}개 · 글자를 입력해 찾아보세요</span>`));
-  return row;
+/* 버튼 목록: 처음엔 max개만, 나머지는 [＋ n개 더보기]로 접어 둠 */
+function pickRow(items, active, onPick, max = 10) {
+  const row = h('<div class="pick"></div>'); let open = false;
+  const act = Array.isArray(active) ? active : [active];
+  const draw = () => {
+    row.innerHTML = '';
+    let shown = open ? items : items.slice(0, max);
+    if (!open) items.forEach(it => { if (act.includes(it.value) && !shown.includes(it)) shown = shown.concat(it); });
+    shown.forEach(it => { const b = h('<button type="button"></button>'); b.textContent = it.label; if (act.includes(it.value)) b.classList.add('on'); b.onclick = () => onPick(it); row.append(b); });
+    if (items.length > shown.length || open && items.length > max) {
+      const mb = h(`<button type="button" class="more">${open ? '접기 ▲' : `＋ ${items.length - shown.length}개 더보기`}</button>`);
+      mb.onclick = () => { open = !open; draw(); }; row.append(mb);
+    }
+  };
+  draw(); return row;
+}
+/* 여러 개 고르는 버튼 목록 (아이템·규격·진료과·참석자 공통) — 펼침 상태를 기억 */
+function multiPick(box, o) {
+  box.innerHTML = '';
+  if (!o.editable) {
+    if (!o.sel.length) box.append(h('<span class="muted">없음</span>'));
+    o.sel.forEach(n => { const b = h('<button type="button" class="on"></button>'); b.textContent = o.label ? o.label(n) : n; box.append(b); });
+    return;
+  }
+  const max = o.max || 10, all = [...new Set([...o.all, ...o.sel])];
+  let shown = box._open ? all : all.slice(0, max);
+  if (!box._open) all.forEach(n => { if (o.sel.includes(n) && !shown.includes(n)) shown = shown.concat(n); });
+  shown.forEach(n => {
+    const on = o.sel.includes(n), b = h('<button type="button"></button>');
+    b.textContent = (on ? '✓ ' : '') + (o.label ? o.label(n) : n); b.classList.toggle('on', on);
+    b.onclick = () => { const i = o.sel.indexOf(n); if (i >= 0) o.sel.splice(i, 1); else o.sel.push(n); multiPick(box, o); o.onChange(); };
+    box.append(b);
+  });
+  if (all.length > shown.length || box._open && all.length > max) {
+    const mb = h(`<button type="button" class="more">${box._open ? '접기 ▲' : `＋ ${all.length - shown.length}개 더보기`}</button>`);
+    mb.onclick = () => { box._open = !box._open; multiPick(box, o); }; box.append(mb);
+  }
+  if (o.addLabel) {
+    const add = h(`<button type="button" class="add">${o.addLabel}</button>`);
+    add.onclick = () => addChipInput(add, o.addPh || '이름', v => { if (v) { o.onAdd(v); if (!o.sel.includes(v)) o.sel.push(v); o.onChange(); } multiPick(box, o); });
+    box.append(add);
+  }
 }
 function addChipInput(btn, ph, onAdd) {
   const w = h(`<span style="display:inline-flex;gap:6px"><input placeholder="${ph}" style="width:170px;min-height:42px"><button type="button" class="btn-pri btn-sm">추가</button></span>`);
@@ -1214,36 +1259,32 @@ function addChipInput(btn, ph, onAdd) {
   const ok = () => onAdd(inp.value.trim().replace(/,/g, ' '));
   $('button', w).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
 }
-/* 대분류 → 아이템 → 병원 → 진료과 → 교수/환자 → 처방종류 (기록·할 일 공통) */
+const allDepts = () => [...new Set([...(S.master.depts || []), ...S.master.professors.map(p => p.dept), ...(S.master.patients || []).map(p => p.dept)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const listParts = v => Array.isArray(v) ? v.slice() : String(v || '').split(',').map(x => x.trim()).filter(Boolean);
+/* 대분류 → 아이템 → (규격) → 병원 → 진료과 → 교수/환자 → 처방종류 (기록·할 일 공통) */
 function whoFields(cur, editable, changed, opts = {}) {
   const el = h(`<div>
     <label class="f">대분류</label><div class="pick" id="wCat"></div>
     <label class="f">아이템 <span class="muted" id="wItHint" style="font-weight:400">(눌러서 선택 · 여러 개 가능)</span></label><div class="pick" id="wIt"></div>
+    <div id="wSpec"><label class="f">규격 <span class="muted" style="font-weight:400">(여러 개 선택 가능)</span></label><div class="pick" id="wSp"></div></div>
     <div id="wQs"><label class="f">🔍 교수 이름으로 바로 찾기</label><input id="wQsi" placeholder="교수 이름을 입력하면 병원·진료과까지 한 번에 채워져요" autocomplete="off"><div id="wQsr"></div></div>
     <div id="wEv"><label class="f">행사명 <span class="muted" style="font-weight:400">(선택)</span></label><input name="title" placeholder="예) 대한비뇨의학회 추계학술대회" autocomplete="off">
       <label class="f">장소 <span class="muted" style="font-weight:400">(선택)</span></label><input name="place" placeholder="예) 코엑스 그랜드볼룸" autocomplete="off">
-      <label class="f">진료과 <span class="muted" style="font-weight:400">(여러 개 선택 가능)</span></label><div class="pick" id="wDm"></div></div>
-    <div id="wHosp"><label class="f">병원명</label><input name="hospital" placeholder="예) 서울대병원" autocomplete="off"><div id="pkH"></div></div>
-    <div id="wDept"><label class="f">진료과</label><input name="dept" placeholder="예) 흉부외과" autocomplete="off"><div id="pkD"></div></div>
-    <div id="wProf"><label class="f">교수명</label><input name="professor" placeholder="예) 홍길동" autocomplete="off"><div id="pkP"></div></div>
-    <div id="wPat"><label class="f">환자명</label><input name="patient" placeholder="예) 김환자" autocomplete="off"><div id="pkT"></div></div>
+      <label class="f">진료과 <span class="muted" style="font-weight:400">(여러 개 선택 가능)</span></label><div class="pick" id="wDm"></div>
+      <label class="f">참석자 <span class="muted" style="font-weight:400">(여러 명 선택 가능)</span></label><div class="pick" id="wAtt"></div></div>
+    <div id="wHosp"><label class="f">병원명</label><input name="hospital" placeholder="글자를 입력하면 맞는 병원만 아래에 나와요" autocomplete="off"><div id="pkH"></div></div>
+    <div id="wDept"><label class="f">진료과</label><input name="dept" placeholder="아래에서 고르거나 입력" autocomplete="off"><div id="pkD"></div></div>
+    <div id="wProf"><label class="f">교수명</label><input name="professor" placeholder="아래에서 고르거나 입력" autocomplete="off"><div id="pkP"></div></div>
+    <div id="wPat"><label class="f">환자명</label><input name="patient" placeholder="아래에서 고르거나 입력" autocomplete="off"><div id="pkT"></div></div>
     <div id="wRx"><label class="f">처방 종류</label><div class="pick" id="wRxP"></div></div>
     <div class="links" id="lk"></div>
     <div id="wDeliv"></div>
   </div>`);
   const F = n => $(`[name=${n}]`, el), V = n => F(n).value.trim();
   ['hospital', 'dept', 'professor', 'patient', 'title', 'place'].forEach(n => { F(n).value = cur[n] || ''; if (!editable) F(n).readOnly = true; });
-  cur.depts = isEv(cur.category) ? String(cur.dept || '').split(',').map(x => x.trim()).filter(Boolean) : [];
+  cur.depts = isEv(cur.category) ? listParts(cur.dept) : [];
+  cur.attendees = listParts(cur.attendees); cur.spec = listParts(cur.spec);
   ['title', 'place'].forEach(n => F(n).addEventListener('input', () => { sync(); changed(); }));
-  function drawDm() {
-    const box = $('#wDm', el); box.innerHTML = '';
-    const all = [...new Set([...(S.master.depts || []), ...cur.depts])].sort((a, b) => a.localeCompare(b));
-    if (!editable) { if (!cur.depts.length) box.append(h('<span class="muted">없음</span>')); cur.depts.forEach(n => { const b = h('<button type="button" class="on"></button>'); b.textContent = n; box.append(b); }); return; }
-    all.forEach(n => { const on = cur.depts.includes(n), b = h('<button type="button"></button>'); b.textContent = (on ? '✓ ' : '') + n; b.classList.toggle('on', on); b.onclick = () => { const i = cur.depts.indexOf(n); if (i >= 0) cur.depts.splice(i, 1); else cur.depts.push(n); sync(); drawDm(); changed(); }; box.append(b); });
-    const add = h('<button type="button" class="add">＋ 진료과 추가</button>');
-    add.onclick = () => addChipInput(add, '진료과 이름', v => { if (v) { if (!(S.master.depts || []).includes(v)) (S.master.depts = S.master.depts || []).push(v); if (!cur.depts.includes(v)) cur.depts.push(v); sync(); changed(); } drawDm(); });
-    box.append(add);
-  }
   const show = (id, on) => { $('#' + id, el).style.display = on ? '' : 'none'; };
   function sync() { ['hospital', 'dept', 'professor', 'patient', 'title', 'place'].forEach(n => cur[n] = V(n)); if (isEv(cur.category)) cur.dept = (cur.depts || []).join(', '); }
   function drawCat() {
@@ -1256,58 +1297,66 @@ function whoFields(cur, editable, changed, opts = {}) {
     });
   }
   function drawItems() {
-    const box = $('#wIt', el); box.innerHTML = '';
-    if (cur.category === '처방전') { box.append(h('<button type="button" class="on" disabled>웰스펙트 (고정)</button>')); $('#wItHint', el).style.display = 'none'; return; }
+    const box = $('#wIt', el);
+    if (cur.category === '처방전') { box.innerHTML = ''; box.append(h('<button type="button" class="on" disabled>웰스펙트 (고정)</button>')); $('#wItHint', el).style.display = 'none'; return; }
     $('#wItHint', el).style.display = editable ? '' : 'none';
-    if (!editable) { if (!cur.products.length) box.append(h('<span class="muted">없음</span>')); cur.products.forEach(n => { const b = h('<button type="button" class="on"></button>'); b.textContent = n; box.append(b); }); return; }
-    [...new Set([...(S.master.products || []), ...cur.products])].filter(n => n !== '웰스펙트').forEach(n => {
-      const on = cur.products.includes(n), b = h('<button type="button"></button>');
-      b.textContent = (on ? '✓ ' : '') + n; b.classList.toggle('on', on);
-      b.onclick = () => { const i = cur.products.indexOf(n); if (i >= 0) cur.products.splice(i, 1); else cur.products.push(n); drawItems(); changed(); if (cur.category === '납품') refreshLinks(); };
-      box.append(b);
-    });
-    const add = h('<button type="button" class="add">＋ 새 아이템</button>');
-    add.onclick = () => addChipInput(add, '아이템 이름', v => { if (v) { if (!S.master.products.includes(v)) S.master.products.push(v); if (!cur.products.includes(v)) cur.products.push(v); changed(); } drawItems(); if (cur.category === '납품') refreshLinks(); });
-    box.append(add);
+    multiPick(box, { editable, all: (S.master.products || []).filter(n => n !== '웰스펙트'), sel: cur.products, max: 10,
+      onChange: () => { changed(); if (cur.category === '납품') refreshLinks(); },
+      addLabel: '＋ 새 아이템', addPh: '아이템 이름', onAdd: v => { if (!S.master.products.includes(v)) S.master.products.push(v); } });
+  }
+  function drawSpec() {
+    multiPick($('#wSp', el), { editable, all: S.master.specs || [], sel: cur.spec, max: 10, onChange: () => changed(),
+      addLabel: '＋ 새 규격', addPh: '예) 12Fr', onAdd: v => { (S.master.specs = S.master.specs || []).includes(v) || S.master.specs.push(v); } });
+  }
+  function drawDm() {
+    multiPick($('#wDm', el), { editable, all: allDepts(), sel: cur.depts, max: 10, onChange: () => { sync(); changed(); },
+      addLabel: '＋ 진료과 추가', addPh: '진료과 이름', onAdd: v => { (S.master.depts = S.master.depts || []).includes(v) || S.master.depts.push(v); } });
+  }
+  function drawAtt() {
+    multiPick($('#wAtt', el), { editable, all: S.master.users || [], sel: cur.attendees, max: 12, label: n => `${ini(n)} ${n}`, onChange: () => changed() });
   }
   function drawRx() {
     const box = $('#wRxP', el); box.innerHTML = '';
     RX_TYPES.forEach(n => { const b = h('<button type="button"></button>'); b.textContent = n; b.classList.toggle('on', cur.rxType === n); if (editable) b.onclick = () => { cur.rxType = cur.rxType === n ? '' : n; drawRx(); changed(); }; else if (cur.rxType !== n) return; box.append(b); });
   }
   function afterPick() { sync(); changed(); drawPickers(); refreshLinks(); }
+  /* 글자를 입력했는데 목록에 딱 맞는 게 없으면 → 입력한 글자가 들어간 것만 보여줌 */
+  const narrow = (list, typed, key = x => x) => typed && !list.some(x => key(x) === typed) ? list.filter(x => key(x).includes(typed)) : list;
   function drawPickers() {
     const pkH = $('#pkH', el), pkD = $('#pkD', el), pkP = $('#pkP', el), pkT = $('#pkT', el);
     [pkH, pkD, pkP, pkT].forEach(x => x.innerHTML = '');
     if (!editable) return;
     const cat = cur.category, hn = V('hospital'), dn = V('dept'), pn = V('professor'), tn = V('patient');
+    /* 병원 */
     if (!findHosp(hn)) {
-      const hs = S.master.hospitals.map(x => x.name).filter(n => !hn || n.includes(hn));
+      const hs = narrow(S.master.hospitals.map(x => x.name), hn);
       pkH.append(pickRow(hs.map(n => ({ label: n, value: n })), hn, it => {
         F('hospital').value = it.value;
-        if (!deptsOf(it.value, cat).includes(V('dept'))) F('dept').value = '';
         if (!findProf(it.value, V('professor'))) F('professor').value = '';
         if (!findPat(it.value, V('patient'))) F('patient').value = '';
         afterPick();
       }));
       if (hn && !hs.length) pkH.append(h('<div class="muted" style="margin-top:4px">새 병원으로 자동 등록됩니다</div>'));
-      return;
     }
-    if (cat === '납품') return;
-    const ds = deptsOf(hn, cat);
-    if (ds.length) pkD.append(pickRow(ds.map(d => ({ label: d, value: d })), dn, it => {
+    if (cat === '납품' || isEv(cat)) return;
+    /* 진료과: 이 병원 과를 앞에, 나머지 전체 과를 뒤에 */
+    const hd = findHosp(hn) ? deptsOf(hn, cat) : [];
+    const ds = narrow([...new Set([...hd, ...allDepts()])], dn);
+    pkD.append(pickRow(ds.map(d => ({ label: d, value: d })), dn, it => {
       F('dept').value = it.value;
       const P = findProf(hn, V('professor')); if (P && P.dept && P.dept !== it.value) F('professor').value = '';
       const T = findPat(hn, V('patient')); if (T && T.dept && T.dept !== it.value) F('patient').value = '';
       afterPick();
-    }, 30));
-    const dsel = ds.includes(dn) ? dn : '';
+    }));
+    if (!findHosp(hn)) return;
+    const dsel = hd.includes(dn) ? dn : '';
     if (cat === '처방전') {
-      const ts = patsOf(hn, dsel);
-      if (ts.length) pkT.append(pickRow(ts.map(p => ({ label: dsel || !p.dept ? p.name : `${p.name} (${p.dept})`, value: p.name, p })), tn, it => { F('patient').value = it.value; if (it.p.dept) F('dept').value = it.p.dept; afterPick(); }, 60));
-      else pkT.append(h('<div class="muted" style="margin-top:4px">이 병원에 등록된 환자가 없어요. 이름을 적으면 자동 등록됩니다.</div>'));
-    } else {
-      const ps = profsOf(hn, dsel);
-      if (ps.length) pkP.append(pickRow(ps.map(p => ({ label: (dsel || !p.dept ? p.name : `${p.name} (${p.dept})`), value: p.name, p })), pn, it => { F('professor').value = it.value; if (it.p.dept) F('dept').value = it.p.dept; afterPick(); }, 40));
+      const ts = narrow(patsOf(hn, dsel), tn, p => p.name);
+      if (ts.length) pkT.append(pickRow(ts.map(p => ({ label: dsel || !p.dept ? p.name : `${p.name} (${p.dept})`, value: p.name, p })), tn, it => { F('patient').value = it.value; if (it.p.dept) F('dept').value = it.p.dept; afterPick(); }));
+      else if (!tn) pkT.append(h('<div class="muted" style="margin-top:4px">이 병원에 등록된 환자가 없어요. 이름을 적으면 자동 등록됩니다.</div>'));
+    } else if (isSales(cat)) {
+      const ps = narrow(profsOf(hn, dsel), pn, p => p.name);
+      if (ps.length) pkP.append(pickRow(ps.map(p => ({ label: (dsel || !p.dept ? p.name : `${p.name} (${p.dept})`), value: p.name, p })), pn, it => { F('professor').value = it.value; if (it.p.dept) F('dept').value = it.p.dept; afterPick(); }));
     }
   }
   $('#wQsi', el).oninput = () => {
@@ -1355,6 +1404,7 @@ function whoFields(cur, editable, changed, opts = {}) {
       if (T) { const hb = h('<button type="button">📖 이 환자 히스토리</button>'); hb.onclick = () => showHistPopup({ hospital: T.hospital, patient: T.name }); lk.append(hb); }
       return;
     }
+    if (!isSales(cat)) return;
     const P = findProf(hn, pn);
     if (P && P.link) lk.prepend(h(`<a target="_blank" rel="noopener" href="${esc(P.link)}">👤 교수 소개</a>`));
     if (P) { const hb = h('<button type="button">📖 이 교수 히스토리</button>'); hb.onclick = () => showHistPopup({ hospital: P.hospital, dept: P.dept, professor: P.name }); lk.append(hb); }
@@ -1370,9 +1420,9 @@ function whoFields(cur, editable, changed, opts = {}) {
     const cat = cur.category;
     show('wQs', editable && isSales(cat) && S.master.professors.length > 0);
     show('wDept', cat !== '납품' && !isEv(cat)); show('wProf', isSales(cat)); show('wPat', cat === '처방전'); show('wRx', cat === '처방전');
-    show('wEv', isEv(cat)); show('wHosp', !isEv(cat)); show('lk', !isEv(cat));
+    show('wEv', isEv(cat)); show('wHosp', !isEv(cat)); show('lk', !isEv(cat)); show('wSpec', cat === '샘플');
     if (isEv(cat) && !cur.depts.length && V('dept')) cur.depts = [V('dept')];
-    drawCat(); drawItems(); drawRx(); drawDm(); drawPickers(); refreshLinks();
+    drawCat(); drawItems(); drawSpec(); drawRx(); drawDm(); drawAtt(); drawPickers(); refreshLinks();
     if (opts.onCat) opts.onCat(cat);
   }
   drawAll();
@@ -1456,6 +1506,7 @@ function openRecord(rec, after) {
     const sales = isSales(cur.category);
     return { id: cur.id, date: F('date').value, endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
       category: cur.category, products: cur.products.slice(), hospital: cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : cur.dept,
+      attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
       professor: cur.professor, patient: cur.patient, rxType: cur.rxType || '',
       plan: sales ? F('plan').value : '', content: sales ? F('content').value : F('memo').value, done: !!cur.done };
   };
@@ -1465,7 +1516,7 @@ function openRecord(rec, after) {
     if (saving) await saving.catch(() => {});
     if (!editable || !dirty) return;
     const d = collect();
-    if (!d.id && !force && !d.hospital.trim() && !d.professor.trim() && !d.patient.trim() && !d.plan.trim() && !d.content.trim() && !d.products.length && !d.title.trim() && !d.place.trim() && !(isEv(d.category) && d.dept.length)) { dirty = false; setSt('입력을 시작하면 자동 저장됩니다'); return; }
+    if (!d.id && !force && !d.hospital.trim() && !d.professor.trim() && !d.patient.trim() && !d.plan.trim() && !d.content.trim() && !d.products.length && !d.title.trim() && !d.place.trim() && !(isEv(d.category) && d.dept.length) && !d.attendees.length && !d.spec.length) { dirty = false; setSt('입력을 시작하면 자동 저장됩니다'); return; }
     if (!d.date) { setSt('날짜를 선택해주세요', 'bad'); throw new Error('날짜 없음'); }
     dirty = false; setSt('저장 중…');
     saving = api('saveRecord', { record: d }).then(r => {
@@ -2001,7 +2052,7 @@ function openDeliv(name, startItem) {
 const fmtS = s => { const d = pd(s); return `${String(d.getFullYear()).slice(2)}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${DOW[d.getDay()]})`; };
 const countBy = (arr, fn) => { const m = {}; arr.forEach(x => [].concat(fn(x)).forEach(k => { if (k) m[k] = (m[k] || 0) + 1; })); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
 function histItem(r, after) {
-  const c = h(`<div class="hi${gone(r) ? ' gone' : ''}"><div class="hd"><b>${esc(fmtS(r.date))}</b><span class="who2"></span>${catTag(r.category)}${stTag(r)}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.rxType ? `<span class="tag">${esc(r.rxType)}</span>` : ''}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div></div>`);
+  const c = h(`<div class="hi${gone(r) ? ' gone' : ''}"><div class="hd"><b>${esc(fmtS(r.date))}</b><span class="who2"></span>${catTag(r.category)}${stTag(r)}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.rxType ? `<span class="tag">${esc(r.rxType)}</span>` : ''}${(r.spec || []).map(x => `<span class="tag">${esc(x)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div></div>`);
   const w = $('.who2', c); w.textContent = ini(r.author) + ' ' + r.author; w.style.background = colorOf(r.author);
   if (gone(r)) c.append(Object.assign(h('<div class="hc muted"></div>'), { textContent: `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 할 일 목록'} · 사유: ${r.moveReason || '-'}` }));
   if (r.plan) c.append(Object.assign(h('<div class="hc pl1"></div>'), { textContent: '📝 ' + r.plan }));
@@ -2019,10 +2070,11 @@ async function fillHist(box, q) {
   box.append(h(`<div class="stats">
     <div><span class="muted">전체 일정</span><b>${real.length}건</b><span class="muted">완료 ${real.filter(r => stOf(r) === '완료').length} · 예정 ${real.filter(r => r.status === '예정').length}${list.length - real.length ? ' · 연기·보류 ' + (list.length - real.length) : ''}</span></div>
     <div><span class="muted">기간</span><b style="font-size:16px">${esc(fmtS(list[0].date))} ~ ${esc(fmtS(list[list.length - 1].date))}</b></div>
+    ${list.some(r => (r.spec || []).length) ? `<div><span class="muted">규격별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.spec || []).slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}
     <div><span class="muted">대분류별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.category || '영업').map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
     <div><span class="muted">작성자별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
     ${prods.length ? `<div><span class="muted">아이템별</span><b style="font-size:15px;line-height:1.6">${prods.slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}</div>`));
-  const personOf = r => r.category === '처방전' ? (r.patient ? '🧑 ' + r.patient + ' (환자)' : '(환자 미입력)') : r.category === '납품' ? '📦 납품' : (r.professor || '(교수 미입력)');
+  const personOf = r => r.category === '처방전' ? (r.patient ? '🧑 ' + r.patient + ' (환자)' : '(환자 미입력)') : r.category === '납품' ? '📦 납품' : r.category === '샘플' ? '🎁 샘플' : r.category === '일정' ? '📌 ' + (r.title || '일정') : (r.professor || '(교수 미입력)');
   const tree = {};
   list.forEach(r => { const hk = r.hospital || '(병원 미입력)', dk = r.dept || (r.category === '납품' ? '납품' : '진료과 미입력'), pk = personOf(r); const a = (tree[hk] = tree[hk] || {}), b = (a[dk] = a[dk] || {}); (b[pk] = b[pk] || []).push(r); });
   const nProf = Object.values(tree).reduce((n, a) => n + Object.values(a).reduce((m, b) => m + Object.keys(b).length, 0), 0);
@@ -2037,7 +2089,7 @@ async function fillHist(box, q) {
       if (!q.dept) box.append(h(`<h4 class="hd2">${esc(dn)}</h4>`));
       Object.keys(tree[hn][dn]).sort().forEach(pn => {
         const rs = tree[hn][dn][pn], rr = rs.filter(r => !gone(r)), nMove = rs.filter(r => r.status === '연기').length;
-        const isName = !pn.startsWith('(') && !pn.startsWith('🧑') && !pn.startsWith('📦');
+        const isName = !/^[(🧑📦🎁📌]/u.test(pn);
         const d = h(`<details class="pg"${nProf <= 3 ? ' open' : ''}><summary><b>${esc(pn)}${isName ? ' 교수' : ''}</b> <span class="cnt">${rr.length}건</span>${nMove ? ` <span class="cnt mv">연기 ${nMove}회</span>` : ''} <span class="muted">${esc(fmtS(rs[0].date))} ~ ${esc(fmtS(rs[rs.length - 1].date))} · ${countBy(rr, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(', ')}</span></summary></details>`);
         rs.forEach(r => d.append(histItem(r, again)));
         box.append(d);
@@ -2133,7 +2185,7 @@ async function renderAdmin() {
     draw(); return c;
   };
   const pr = listCard('📦 아이템 목록', '일정을 쓸 때 버튼으로 고르는 아이템입니다. 일정 화면의 "＋ 새 아이템"으로도 추가됩니다. (처방전은 웰스펙트로 고정)', () => S.master.products || [], [], 'addProduct', 'deleteProduct', '새 아이템 이름');
-  const ca = listCard('🏷️ 대분류 목록', '영업 · 처방전 · 납품은 기본이라 지울 수 없어요. 그 외 대분류를 추가하면 "영업"과 같은 입력 칸으로 나옵니다.', () => CATS(), BASE, 'addCategory', 'deleteCategory', '새 대분류 (예: A/S)');
+  const ca = listCard('🏷️ 대분류 목록', '영업 · 납품 · 처방전 · 샘플 · 일정은 기본이라 지울 수 없어요. 그 외 대분류를 추가하면 "영업"과 같은 입력 칸으로 나옵니다.', () => CATS(), BASE, 'addCategory', 'deleteCategory', '새 대분류 (예: A/S)');
   const ho = h(`<div class="card"><h3>📅 공휴일 추가</h3><p class="muted">2025~2027년 법정 공휴일·대체공휴일은 이미 들어 있습니다. 임시공휴일이나 2028년 이후 공휴일만 여기서 추가하세요.</p><div class="bar"><input type="date" id="hdt" style="max-width:200px"><input id="hnm" placeholder="이름 (예: 임시공휴일)"><button class="btn-pri" id="hadd">추가</button></div><div id="hl"></div></div>`);
   const drawH = () => {
     const box = $('#hl', ho); box.innerHTML = '';
@@ -2150,7 +2202,7 @@ async function renderAdmin() {
 
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
-  if (d.master && (d.master.ver || 0) < 5 && !document.querySelector('.oldsrv')) {
+  if (d.master && (d.master.ver || 0) < 6 && !document.querySelector('.oldsrv')) {
     document.body.prepend(h('<div class="demo oldsrv" style="background:#ffe9ea;color:#a1121b">⚠ 서버(Code.gs)가 아직 예전 버전입니다. 관리자가 Apps Script에 새 Code.gs를 붙여넣고 setup 실행 → 새 버전 배포를 해야 새 기능이 제대로 동작합니다.</div>'));
   }
   if (d.master) setMaster(d.master);
