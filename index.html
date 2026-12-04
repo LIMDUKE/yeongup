@@ -1123,7 +1123,9 @@ const RX_TYPES = ['신규', '재환', '재등록'];
 /* '기타'는 서버가 예전 버전이어도 항상 보이게 */
 const CATS = () => { const c = (S.master.categories && S.master.categories.length) ? S.master.categories.slice() : BASE.slice(); if (c.indexOf('기타') < 0) c.push('기타'); return c; };
 const isSales = c => c !== '처방전' && c !== '납품' && c !== '일정' && c !== '샘플' && c !== '기타';
-const isEtc = c => c === '기타';  /* 기타: 내근·기타 업무 — 메모만 */
+const isEtc = c => c === '기타';
+/* 진료과 기본값: 새로 쓸 때 '비뇨의학과'가 미리 들어가 있음 (지우거나 다른 과로 바꿀 수 있음) */
+const DEF_DEPT = () => (S.master.depts || []).find(d => /비뇨/.test(d)) || '비뇨의학과';  /* 기타: 내근·기타 업무 — 메모만 */
 const isEv = c => c === '일정';
 const spanTxt = r => r.endDate && r.endDate > r.date ? `${r.date.slice(5).replace('-', '/')} ~ ${r.endDate.slice(5).replace('-', '/')} (${Math.round((pd(r.endDate) - pd(r.date)) / 864e5) + 1}일)` : '';
 const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5', '샘플': 'c6', '기타': 'c7' };
@@ -1739,7 +1741,7 @@ function whoFields(cur, editable, changed, opts = {}) {
     if (editable && !opts.noLinkEdit && hn && pn && (!P || !P.link)) { const b = h('<button type="button">＋ 교수 소개 링크 등록</button>'); b.onclick = () => editProf(P || { hospital: hn, dept: V('dept'), name: pn }, () => { refreshLinks(); drawPickers(); }); lk.append(b); }
   }
   ['hospital', 'dept', 'professor', 'patient'].forEach(n => F(n).addEventListener('input', () => {
-    if (n === 'professor') { const P = findProf(V('hospital'), V('professor')); if (P && P.dept && !V('dept')) F('dept').value = P.dept; }
+    if (n === 'professor') { const P = findProf(V('hospital'), V('professor')); if (P && P.dept && (!V('dept') || V('dept') === DEF_DEPT())) F('dept').value = P.dept; }
     if (n === 'patient') { drawPickers(); return; }
     sync(); changed(); drawPickers(); refreshLinks();
   }));
@@ -1759,7 +1761,7 @@ function whoFields(cur, editable, changed, opts = {}) {
 
 /* ---------- 일정(기록) 팝업 ---------- */
 function openRecord(rec, after) {
-  const cur = Object.assign({ id: '', date: today(), category: '', products: [], author: S.user.id, hospital: '', dept: '', professor: '', patient: '', rxType: '', plan: '', content: '', photos: [], status: '' }, rec);
+  const cur = Object.assign({ id: '', date: today(), category: '', products: [], author: S.user.id, hospital: '', dept: rec && rec.id ? '' : DEF_DEPT(), professor: '', patient: '', rxType: '', plan: '', content: '', photos: [], status: '' }, rec);
   cur.products = [...(cur.products || [])];
   if (!cur.category) cur.category = CATS()[0];
   cur.done = cur.id ? (cur.status === '완료' || cur.status === '') : false;
@@ -2023,7 +2025,7 @@ function drawTodos() {
   box.innerHTML = ''; box.append(card);
 }
 function openTodo(t0) {
-  const t = Object.assign({ id: '', title: '', category: CATS()[0], products: [], hospital: '', dept: '', professor: '', patient: '', rxType: '', due: '', dueLabel: '', status: '대기' }, t0);
+  const t = Object.assign({ id: '', title: '', category: CATS()[0], products: [], hospital: '', dept: t0 && t0.id ? '' : DEF_DEPT(), professor: '', patient: '', rxType: '', due: '', dueLabel: '', status: '대기' }, t0);
   t.products = [...(t.products || [])];
   const isNew = !t.id;
   const canEditT = isNew || t.createdBy === S.user.id || isMaster();
@@ -2612,7 +2614,7 @@ const GUIDE = [
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요. 사무실 <b>내근</b>처럼 병원과 상관없는 일은 <b>기타</b> → 메모 칸만 나와요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요. 사무실 <b>내근</b>처럼 병원과 상관없는 일은 <b>기타</b> → 메모 칸만 나와요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택. <b>진료과</b>는 처음부터 <b>비뇨의학과</b>가 들어가 있어요 — 다른 과면 지우고 바꾸면 돼요', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
     extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th><th>기타</th></tr>
       <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>하루짜리: 날짜 + 시간(선택)<br>여러 날: 시작일 + 종료일 (시간 없음)</td><td>날짜 + 시간(선택)</td></tr>
       <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td><td>－</td></tr>
