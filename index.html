@@ -1641,7 +1641,8 @@ function whoFields(cur, editable, changed, opts = {}) {
   F('patient').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addPat(V('patient')); } });
   function drawCat() {
     const box = $('#wCat', el); box.innerHTML = '';
-    [...new Set([...CATS(), cur.category].filter(Boolean))].forEach(n => {
+    /* 할 일에서는 '일정' 대분류를 빼요 (일정은 달력에서 바로 쓰기) */
+    [...new Set([...CATS().filter(c => !(opts.noEv && isEv(c))), cur.category].filter(Boolean))].forEach(n => {
       const b = h(`<button type="button" class="${CAT_CLS[n] || 'c4'}"></button>`); b.textContent = n; b.classList.toggle('on', cur.category === n);
       if (editable) b.onclick = () => { if (cur.category === n) return; cur.category = n; drawAll(); changed(); };
       else if (cur.category !== n) return;
@@ -2031,15 +2032,15 @@ function drawTodos() {
   box.innerHTML = ''; box.append(card);
 }
 function openTodo(t0) {
-  const t = Object.assign({ id: '', title: '', category: CATS()[0], products: [], hospital: '', dept: '', professor: '', patient: '', rxType: '', due: '', dueLabel: '', status: '대기' }, t0);
+  const t = Object.assign({ id: '', title: '', category: CATS().filter(c => !isEv(c))[0], products: [], hospital: '', dept: '', professor: '', patient: '', rxType: '', due: '', dueLabel: '', status: '대기' }, t0);
   t.products = [...(t.products || [])];
   const isNew = !t.id;
   const canEditT = isNew || t.createdBy === S.user.id || isMaster();
   const body = h(`<div>
     <div id="tst"></div>
-    <label class="f">할 일 내용</label><textarea name="title" style="min-height:80px" placeholder="예) 최양규 교수님께 신제품 샘플 전달"></textarea>
-    <label class="f">기한</label><div class="pick" id="dueP"></div><input type="date" id="dueD" style="max-width:220px;margin-top:8px;display:none">
+    <label class="f">📅 기한</label><div class="pick" id="dueP"></div><input type="date" id="dueD" style="max-width:220px;margin-top:8px;display:none">
     <div id="who"></div>
+    <label class="f">📝 할 일 내용</label><textarea name="title" style="min-height:90px" placeholder="예) 최양규 교수님께 신제품 샘플 전달"></textarea>
     <label class="f">사진</label><div class="photos" id="tph"></div>
     <div id="tlog"></div>
   </div>`);
@@ -2066,7 +2067,7 @@ function openTodo(t0) {
     if (t.due && t.dueLabel !== '날짜 지정') { const s = h(`<span class="muted" style="align-self:center">→ ${esc(fmtD(t.due))}까지</span>`); box.append(s); }
   };
   drawDue();
-  const who = whoFields(t, canEditT, changed, { noLinkEdit: true });
+  const who = whoFields(t, canEditT, changed, { noLinkEdit: true, noEv: true });
   $('#who', body).append(who.el);
   /* 상태 + 가져가기 */
   const stb = $('#tst', body);
@@ -2132,7 +2133,7 @@ function openTodo(t0) {
   $('#tok', foot).onclick = () => m.close();
   const del = $('#tdel', foot);
   if (del) del.onclick = async () => { if (!confirm('이 할 일을 삭제할까요?')) return; try { S.todos = await api('deleteTodo', { id: t.id }); drawTodos(); m.close(true); toast('삭제되었습니다'); } catch (e) { toast(e.message); } };
-  if (isNew) setTimeout(() => T.focus(), 50);
+  /* 새 할 일: 맨 위(기한)부터 보이게 — 자동 커서 이동 안 함 */
   setSt(canEditT ? '' : '등록한 사람만 내용을 고칠 수 있어요');
   S._todoModal = m;
 }
@@ -2548,7 +2549,7 @@ async function renderAdmin() {
     draw(); return c;
   };
   const pr = listCard('📦 아이템 목록', '일정을 쓸 때 버튼으로 고르는 아이템입니다. 일정 화면의 "＋ 새 아이템"으로도 추가됩니다. (처방전은 Wellspect로 고정)', () => S.master.products || [], [], 'addProduct', 'deleteProduct', '새 아이템 이름');
-  const ca = listCard('🏷️ 대분류 목록', '영업 · 납품 · 처방전 · 샘플 · 일정은 기본이라 지울 수 없어요. 그 외 대분류를 추가하면 "영업"과 같은 입력 칸으로 나옵니다.', () => CATS(), BASE, 'addCategory', 'deleteCategory', '새 대분류 (예: A/S)');
+  const ca = listCard('🏷️ 대분류 목록', '영업 · 납품 · 처방전 · 샘플 · 일정 · 기타는 기본이라 지울 수 없어요. 그 외 대분류를 추가하면 "영업"과 같은 입력 칸으로 나옵니다.', () => CATS(), BASE, 'addCategory', 'deleteCategory', '새 대분류 (예: A/S)');
   const ho = h(`<div class="card"><h3>📅 공휴일 추가</h3><p class="muted">2025~2027년 법정 공휴일·대체공휴일은 이미 들어 있습니다. 임시공휴일이나 2028년 이후 공휴일만 여기서 추가하세요.</p><div class="bar"><input type="date" id="hdt" style="max-width:200px"><input id="hnm" placeholder="이름 (예: 임시공휴일)"><button class="btn-pri" id="hadd">추가</button></div><div id="hl"></div></div>`);
   const drawH = () => {
     const box = $('#hl', ho); box.innerHTML = '';
@@ -2662,7 +2663,7 @@ const GUIDE = [
       <div class="gp-ti"><span class="gp-due">~12/5(금)</span> <b>최양규 교수님 카탈로그 전달</b> ${nb(2)}<br><small>강동성심병원 / 비뇨의학과 · 담당자 없음</small></div>
       <div class="gp-ti taken"><s><b>서울대병원 샘플 회수</b></s> ${nb(3)}<br><small>→ [김] 김영업 가져감</small></div></div>
       <div class="gp-move"><span class="gp-pbtn">🙋 내가 가져가기</span><span class="muted">→ 날짜 고르기 → 내 달력에 예정으로 들어감</span></div>`,
-    steps: ['<b>＋ 할 일 추가</b>: 내용, 대분류, 병원, <b>기한</b>(오늘·이번 주·다음 주·이번 달), 사진', '할 일을 누르고 <b>🙋 내가 가져가기</b> → 갈 날짜 고르기', '누가 가져가면 <s>줄이 그어지고</s> 이름이 붙어요. 사정이 생기면 다른 사람이 <b>대신 가져오기</b> 할 수 있어요'],
+    steps: ['<b>＋ 할 일 추가</b>: 일정 쓰기 창과 같은 순서예요 — 맨 위 <b>기한</b>(오늘·이번 주·다음 주·이번 달) → <b>대분류·아이템·병원·진료과</b> → <b>할 일 내용</b> → 사진. 대분류에 <b>일정은 없어요</b> (행사·일정은 달력에서 바로 쓰기)', '할 일을 누르고 <b>🙋 내가 가져가기</b> → 갈 날짜 고르기', '누가 가져가면 <s>줄이 그어지고</s> 이름이 붙어요. 사정이 생기면 다른 사람이 <b>대신 가져오기</b> 할 수 있어요'],
     tip: 'PC에서는 할 일이 달력 오른쪽 위에, 휴대폰에서는 달력 위 한 줄로 접혀 있어요 (눌러서 펼치기).' },
   { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
