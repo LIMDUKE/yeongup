@@ -181,6 +181,7 @@ span.tmchip{display:inline-block}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
 .rc.mini{padding:7px 10px;opacity:.85}.rc.mini .mtx{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .rc.mini .mw{color:#333;font-weight:600;margin-left:4px}.rc.mini .m1{display:inline-block;min-width:20px;text-align:center;padding:0 3px;margin-left:3px;border-radius:5px;font-size:13px;font-weight:800}.rc.mini .tm{margin-right:4px}
+.rpnav{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 6px}.rpnav b{font-size:17px;min-width:150px;text-align:center}
 .rptxt{width:100%;min-height:260px;font-size:15px;line-height:1.6;font-family:inherit}
 .dph .rpbtn{margin-right:6px;white-space:nowrap}
 .dph .btn-pri{white-space:nowrap}.dph b{white-space:nowrap}
@@ -981,7 +982,15 @@ const photoFull = id => API_URL ? `https://drive.google.com/file/d/${encodeURICo
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2600); }
 
-async function api(action, data = {}) {
+/* 저장 중인 요청 추적 — 보고서 등은 저장이 끝난 뒤에 불러오도록 */
+const INFLIGHT = new Set();
+const waitWrites = () => Promise.allSettled([...INFLIGHT]);
+function api(action, data = {}) {
+  const p = api0(action, data);
+  if (/^(save|delete|postpone|hold|take|upload|update)/.test(action)) { INFLIGHT.add(p); p.then(() => INFLIGHT.delete(p), () => INFLIGHT.delete(p)); }
+  return p;
+}
+async function api0(action, data = {}) {
   const body = Object.assign({ action, token: S.token }, data);
   let res;
   if (!API_URL) { await new Promise(r => setTimeout(r, 120)); res = Demo.handle(JSON.parse(JSON.stringify(body))); }
@@ -1336,7 +1345,7 @@ function monthView() {
   const nPlan = list.filter(r => r.status === '예정').length, nDone = list.filter(r => stOf(r) === '완료').length;
   const panel = h(`<div class="dpanel"><div class="dph"><div><b>${esc(fmtD(S.sel))}</b>${hol ? ` <span class="hol" style="font-size:14px">${esc(hol)}</span>` : ''}<div class="muted">${list.length ? `예정 ${nPlan} · 완료 ${nDone}${list.length - nPlan - nDone ? ' · 연기·보류 ' + (list.length - nPlan - nDone) : ''}` : '기록 없음'}</div></div><span class="sp"></span><button class="btn-sm rpbtn" type="button">📋 보고서</button><button class="btn-pri">＋ 일정 쓰기</button></div><div class="dpl"></div></div>`);
   $('.btn-pri', panel).onclick = () => openRecord({ date: S.sel });
-  $('.rpbtn', panel).onclick = () => openReport(S.sel);
+  $('.rpbtn', panel).onclick = () => openReport(today());  /* 보고서는 항상 오늘 기준 (창 안에서 ◀ ▶로 날짜 변경) */
   if (!list.length) $('.dpl', panel).append(h('<div class="empty" style="padding:18px 0">이 날의 일정이 없습니다<br><span class="muted">내일 할 일을 미리 적어 두면 "예정"으로 표시돼요</span></div>'));
   drawDayGroups($('.dpl', panel), list);
   const side = h('<div class="side"></div>');
@@ -1349,37 +1358,64 @@ function monthView() {
    시간은 빼고 1. 2. 3. 순서만 (시간 순으로 정렬), 연기·보류는 빼요 */
 const isWorkday = k => { const d = pd(k).getDay(); return d !== 0 && d !== 6 && !holidayOf(k); };
 const nextWorkday = k => { let d = pd(k); for (let i = 0; i < 31; i++) { d = addD(d, 1); if (isWorkday(ymd(d))) return ymd(d); } return ymd(addD(pd(k), 1)); };
-function rpLine(r, n, done) {
-  const head = isEtc(r.category) ? String(r.content || '').split('\n')[0] || '기타 업무'
-    : [(r.products || []).join(', '), whoLine(r)].filter(Boolean).join(' · ').replace(/^📌 /, '');
-  let out = `${n}. [${r.category || '영업'}] ${head}`;
-  const memo = isEtc(r.category) ? String(r.content || '').split('\n').slice(1).join('\n') : done ? (r.content || (isSales(r.category) ? r.plan : '') || '') : (r.plan || r.content || '');
-  String(memo).split('\n').map(x => x.trim()).filter(Boolean).forEach(x => { out += `\n   - ${x}`; });
-  return out;
+/* 한 줄 요약: "길병원 신환처방전회수", "강서메가 HP 납품", "길병원 HP 샘플전달" — 병원 + 아이템 + 한 일 */
+const RX_WORD = { '신규': '신환', '재환': '재', '재등록': '재등록' };
+const first = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+function rpLine(r, n) {
+  const hp = r.hospital || '', it = (r.products || []).join('·'), c = r.category || '영업';
+  let what;
+  if (c === '처방전') {
+    const rs = String(r.rxType || '').split(',').map(x => x.trim()), ns = String(r.patient || '').split(',').filter(x => x.trim());
+    const cnt = {}; (ns.length ? ns : ['']).forEach((_, i) => { const w = RX_WORD[rs[i] || rs[0]] || ''; cnt[w] = (cnt[w] || 0) + 1; });
+    what = Object.keys(cnt).map(w => `${w}처방전회수${cnt[w] > 1 ? ' ' + cnt[w] + '건' : ''}`).join(', ');
+    return `${n}.${[hp, what].filter(Boolean).join(' ')}`;
+  }
+  if (c === '납품') what = [it, '납품'];
+  else if (c === '샘플') what = [it, '샘플전달'];
+  else if (c === '일정') return `${n}.${[r.title || r.place || '일정', r.title && r.place ? '(' + r.place + ')' : ''].filter(Boolean).join(' ')}`;
+  else if (c === '기타') return `${n}.${first(r.content) || '기타 업무'}`;
+  else what = [it, first(r.plan) || first(r.content) || '방문'];
+  return `${n}.${[hp, ...what].filter(Boolean).join(' ')}`;
 }
-async function openReport(day) {
-  const me = S.user.id, nx = nextWorkday(day);
-  const body = h('<div><p class="muted" style="margin:6px 0 10px">불러오는 중…</p></div>');
+async function openReport(day0) {
+  const me = S.user.id;
+  let day = day0;
+  const body = h('<div><div class="rpnav"><button type="button" class="btn-sm" id="rpPv">◀</button><b id="rpDay"></b><button type="button" class="btn-sm" id="rpNx">▶</button></div><div id="rpBox"></div></div>');
   const foot = h('<div class="mf"><button type="button" class="btn-sm" id="rpShare" style="display:none">📤 보내기</button><span class="sp"></span><button type="button" class="btn-pri" id="rpCopy">📋 복사하기</button></div>');
-  const m = modal({ title: '📋 업무 보고서', body, foot });
-  let recs;
-  try { recs = await api('listRecords', { from: day, to: nx }); } catch (e) { body.innerHTML = ''; body.append(h(`<p style="color:var(--red)">불러오지 못했어요: ${esc(e.message)}</p>`)); return; }
-  const on = (r, k) => r.date === k || (isEv(r.category) && r.endDate && r.date <= k && r.endDate >= k);
-  const mine = r => r.author === me || (isEv(r.category) && (r.attendees || []).includes(me));
-  const ord = (a, b) => (a.time || '99') .localeCompare(b.time || '99') || String(a.created || '').localeCompare(String(b.created || ''));
-  const done = recs.filter(r => on(r, day) && mine(r) && (stOf(r) === '완료' || r.status === '일정')).sort(ord);
-  const plan = recs.filter(r => on(r, nx) && mine(r) && (r.status === '예정' || r.status === '일정')).sort(ord);
-  const txt = [`${fmtD(day)} 업무 보고`, ...(done.length ? done.map((r, i) => rpLine(r, i + 1, true)) : ['(완료한 일정 없음)']), '',
-    `${fmtD(nx)} 예정 일정`, ...(plan.length ? plan.map((r, i) => rpLine(r, i + 1, false)) : ['(적어 둔 예정 일정 없음)'])].join('\n');
-  body.innerHTML = '';
-  body.append(h(`<p class="muted" style="margin:6px 0 8px">${esc(me)} 님 기준 · 완료한 일정과 다음 근무일(${esc(fmtD(nx))}) 예정 일정이에요. 아래 글은 고쳐서 복사할 수도 있어요.</p>`));
-  const ta = h('<textarea class="rptxt"></textarea>'); ta.value = txt; body.append(ta);
-  setTimeout(() => { ta.style.height = Math.min(ta.scrollHeight + 4, innerHeight * 0.6) + 'px'; }, 0);
+  modal({ title: '📋 업무 보고서', body, foot });
+  const box = $('#rpBox', body);
+  let ta = null, seq = 0;
+  async function load() {
+    const my = ++seq, nx = nextWorkday(day);
+    $('#rpDay', body).textContent = fmtD(day) + (day === today() ? ' · 오늘' : '');
+    box.innerHTML = '<p class="muted" style="margin:10px 0">불러오는 중…</p>';
+    await waitWrites();  /* 방금 저장한 일정이 서버에 다 들어간 뒤에 불러옴 */
+    let recs;
+    try { recs = await api('listRecords', { from: day, to: nx }); } catch (e) { if (my === seq) box.innerHTML = `<p style="color:var(--red)">불러오지 못했어요: ${esc(e.message)}</p>`; return; }
+    if (my !== seq) return;
+    const on = (r, k) => r.date === k || (isEv(r.category) && r.endDate && r.date <= k && r.endDate >= k);
+    const mine = r => r.author === me || (isEv(r.category) && (r.attendees || []).includes(me));
+    const ord = (a, b) => (a.time || '99').localeCompare(b.time || '99') || String(a.created || '').localeCompare(String(b.created || ''));
+    const done = recs.filter(r => on(r, day) && mine(r) && (stOf(r) === '완료' || r.status === '일정')).sort(ord);
+    const plan = recs.filter(r => on(r, nx) && mine(r) && (r.status === '예정' || r.status === '일정')).sort(ord);
+    const nxTitle = nx === ymd(addD(pd(day), 1)) ? '내일일정입니다.' : `${pd(nx).getMonth() + 1}/${pd(nx).getDate()}(${DOW[pd(nx).getDay()]}) 일정입니다.`;
+    const txt = ['보고드립니다.', ...(done.length ? done.map((r, i) => rpLine(r, i + 1)) : ['(완료한 일정 없음)']), '',
+      nxTitle, ...(plan.length ? plan.map((r, i) => rpLine(r, i + 1)) : ['(적어 둔 일정 없음)']), '', '오늘도 수고많으셨습니다'].join('\n');
+    box.innerHTML = '';
+    box.append(h(`<p class="muted" style="margin:6px 0 8px">${esc(me)} 님이 <b>${esc(fmtD(day))}</b>에 완료한 일정 + 다음 근무일 <b>${esc(fmtD(nx))}</b> 일정이에요. 글은 고쳐서 복사할 수 있어요.</p>`));
+    ta = h('<textarea class="rptxt"></textarea>'); ta.value = txt; box.append(ta);
+    setTimeout(() => { ta.style.height = Math.min(ta.scrollHeight + 4, innerHeight * 0.55) + 'px'; }, 0);
+  }
+  const prevWork = k => { let d = pd(k); for (let i = 0; i < 31; i++) { d = addD(d, -1); if (isWorkday(ymd(d))) return ymd(d); } return ymd(addD(pd(k), -1)); };
+  $('#rpPv', body).onclick = () => { day = prevWork(day); load(); };
+  $('#rpNx', body).onclick = () => { day = nextWorkday(day); load(); };
   $('#rpCopy', foot).onclick = async () => {
+    if (!ta) return;
     try { await navigator.clipboard.writeText(ta.value); } catch (e) { ta.select(); try { document.execCommand('copy'); } catch (x) {} }
     toast('보고서를 복사했어요. 메신저에 붙여넣기 하세요');
   };
-  if (navigator.share) { const sh = $('#rpShare', foot); sh.style.display = ''; sh.onclick = () => navigator.share({ text: ta.value }).catch(() => {}); }
+  if (navigator.share) { const sh = $('#rpShare', foot); sh.style.display = ''; sh.onclick = () => ta && navigator.share({ text: ta.value }).catch(() => {}); }
+  load();
 }
 /* 그날 일정을 사람별로 묶어 접고 펴기 (내 일정은 기본으로 펼침, 상태는 기억) */
 S.grpOpen = (() => { try { return JSON.parse(localStorage.getItem('yj_grp') || '{}'); } catch (e) { return {}; } })();
@@ -2554,7 +2590,7 @@ const GUIDE = [
       <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
         ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}</div>${d >= 5 ? `<div class="gp-evb ${d === 5 ? 'st' : d === 7 ? 'en' : 'mid'}">${d === 5 ? '📌 학회' : d === 7 ? '~ 학회' : ''}</div>` : ''}${d === 3 ? nb(1) : ''}${d === 6 ? nb(8) : ''}</div>`).join('')}</div>
         <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-btn">📋 보고서</span> <span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card plain" style="padding:3px 6px;opacity:.8"><small>9시 [임] <span class="gp-tag ok">완</span> <span class="gp-tag">영</span> 서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div></div></div></div>`,
-    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 그날 <b>내가 완료한 일</b>(1. 2. 3. 순서, 시간·보류 빼고)과 <b>다음 근무일 예정 일정</b>(주말·공휴일 건너뜀)이 글로 정리돼요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 "보고드립니다." 아래에 그날 <b>내가 완료한 일</b>을 "1.길병원 신환처방전회수", "2.강서메가 HP 납품"처럼 <b>한 줄씩</b>(시간·보류 빼고), 이어서 <b>내일일정</b>(금요일이면 월요일 — 주말·공휴일 건너뜀)이 정리돼요. 보고서는 늘 <b>오늘</b> 기준으로 열리고, 창 위 <b>◀ ▶</b>로 다른 날짜도 볼 수 있어요. 영업은 <b>계획 첫 줄</b>이 들어가니 계획을 짧게 적어 두세요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
     tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 하루짜리 일정 · <i class="gd g"></i> 연기·보류 · <span class="gp-evline"></span> 여러 날 일정' },
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
