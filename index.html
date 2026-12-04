@@ -97,7 +97,7 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .dph{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:18px}
 .dph .sp{flex:1}
 .ini{color:#fff;border-radius:6px;padding:0 6px;font-size:13px;margin-right:6px;font-weight:700}
-.rc .l3{font-size:15px;color:#3a4256;margin-top:3px}
+.rc .l3{font-size:15px;color:#3a4256;margin-top:3px}.rc .l3:empty{display:none}
 .ctrl .mt{margin-left:4px}
 .cat{display:inline-block;font-size:13px;border-radius:6px;padding:0 6px;margin-right:6px;font-weight:700;border:1px solid}
 .cat.c1,.pick button.c1.on{color:#1f55c7;background:#eaf1ff;border-color:#9dbaf5}
@@ -160,6 +160,7 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .st-일정{background:#f3ecfd;color:#6b2fb3}
 .dots i.ev{background:#8b5cf6;border-radius:2px}.chip.evc{background:#8b5cf6}.lg2 i.ev{background:#8b5cf6;border-radius:2px}
 .cat.c6,.pick button.c6.on{color:#0e7490;background:#e6f6fa;border-color:#8fd0e0}
+.cat.c7,.pick button.c7.on{color:#4b5563;background:#eef0f3;border-color:#b8bec8}
 .pick button.more{border-style:dashed;background:#fff;color:var(--sub);font-weight:700}
 .tmrow{gap:4px;align-items:center}
 .tmchip{min-height:38px !important;padding:4px 10px !important;border-radius:10px !important;font-size:15px;background:#f5f7fb;border:1px solid var(--line)}
@@ -312,7 +313,7 @@ var TABLES = {
   todos: { sheet: '할일', cols: [['id','ID'],['title','할 일'],['category','대분류'],['products','아이템'],['hospital','병원'],['dept','진료과'],['professor','교수'],['patient','환자'],['rxType','처방종류'],
     ['due','기한'],['dueLabel','기한표시'],['createdBy','등록자'],['created','등록일시'],['assignee','담당자'],['recordId','일정ID'],['status','상태'],['log','이력'],['updated','수정일시'],['deleted','삭제'],['doneAt','완료일시'],['photos','사진']] }
 };
-var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정'];
+var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
 var SERVER_VER = 10; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
@@ -342,7 +343,7 @@ function makeCore(rawStore, env) {
   function findPatient(h, n) { return find('patients', function (p) { return p.hospital === h && p.name === n; }); }
   function checkPw(pw) { if (String(pw || '').length < 4) throw err('비밀번호는 4자리 이상으로 해주세요'); }
   function parseJ(s) { try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-  function isSales(cat) { return cat !== '처방전' && cat !== '납품' && cat !== '일정' && cat !== '샘플'; }
+  function isSales(cat) { return cat !== '처방전' && cat !== '납품' && cat !== '일정' && cat !== '샘플' && cat !== '기타'; }
   function toRecord(r) {
     return { id: r.id, date: r.date, category: r.category || '영업', products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, patient: r.patient, rxType: r.rxType, plan: r.plan, content: r.content, photos: parseJ(r.photos),
@@ -1103,13 +1104,15 @@ function openMe() {
 }
 
 /* ---------- 공통: 대분류·상태 ---------- */
-const BASE = ['영업', '납품', '처방전', '샘플', '일정'];
+const BASE = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 const RX_TYPES = ['신규', '재환', '재등록'];
-const CATS = () => (S.master.categories && S.master.categories.length) ? S.master.categories : BASE;
-const isSales = c => c !== '처방전' && c !== '납품' && c !== '일정' && c !== '샘플';
+/* '기타'는 서버가 예전 버전이어도 항상 보이게 */
+const CATS = () => { const c = (S.master.categories && S.master.categories.length) ? S.master.categories.slice() : BASE.slice(); if (c.indexOf('기타') < 0) c.push('기타'); return c; };
+const isSales = c => c !== '처방전' && c !== '납품' && c !== '일정' && c !== '샘플' && c !== '기타';
+const isEtc = c => c === '기타';  /* 기타: 내근·기타 업무 — 메모만 */
 const isEv = c => c === '일정';
 const spanTxt = r => r.endDate && r.endDate > r.date ? `${r.date.slice(5).replace('-', '/')} ~ ${r.endDate.slice(5).replace('-', '/')} (${Math.round((pd(r.endDate) - pd(r.date)) / 864e5) + 1}일)` : '';
-const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5', '샘플': 'c6' };
+const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5', '샘플': 'c6', '기타': 'c7' };
 const catTag = c => `<span class="cat ${CAT_CLS[c] || 'c4'}">${esc(c || '영업')}</span>`;
 const today = () => ymd(new Date());
 const stOf = r => r.category === '일정' || r.status === '일정' ? '일정' : (r.status === '예정' && r.date < today()) ? '미처리' : (r.status || '완료');
@@ -1118,7 +1121,7 @@ const stTag = r => { const s = stOf(r); return `<span class="st-${s}">${ST_LABEL
 const gone = r => r.status === '연기' || r.status === '보류';
 const ini = name => `[${String(name || '?').charAt(0)}]`;
 const rxPairs = r => { const ns = String(r.patient || '').split(',').map(x => x.trim()).filter(Boolean), rs = String(r.rxType || '').split(',').map(x => x.trim()); return ns.length ? '🧑 ' + ns.map((n, i) => n + (rs[i] || (ns.length === 1 ? rs[0] : '') ? '(' + (rs[i] || rs[0]) + ')' : '')).join(', ') : ''; };
-const whoLine = r => r.category === '일정' ? [r.title, r.place && '📍 ' + r.place, r.dept, spanTxt(r), (r.attendees || []).length && '👥 ' + r.attendees.join(', ')].filter(Boolean).join(' / ') : r.category === '샘플' ? [r.hospital, r.dept, (r.spec || []).length && '규격 ' + r.spec.join(', ')].filter(Boolean).join(' / ') : r.category === '처방전'
+const whoLine = r => r.category === '기타' ? String(r.content || '').split('\n')[0] : r.category === '일정' ? [r.title, r.place && '📍 ' + r.place, r.dept, spanTxt(r), (r.attendees || []).length && '👥 ' + r.attendees.join(', ')].filter(Boolean).join(' / ') : r.category === '샘플' ? [r.hospital, r.dept, (r.spec || []).length && '규격 ' + r.spec.join(', ')].filter(Boolean).join(' / ') : r.category === '처방전'
   ? [r.hospital, r.dept, rxPairs(r)].filter(Boolean).join(' / ')
   : r.category === '납품' ? (r.hospital || '') : [r.hospital, r.dept, r.professor && r.professor + ' 교수'].filter(Boolean).join(' / ');
 /* 방문 시간: 오전 8시 ~ 오후 6시, 1시간 단위 (저장은 "09:00" 형식) */
@@ -1381,7 +1384,7 @@ function recCard(r, showDate, after) {
   const c = h(`<div class="rc${gone(r) ? ' gone' : ''}${st === '예정' || st === '미처리' ? ' planned' : ''}"><div class="l1"></div><div class="l3"></div><div class="l2"></div></div>`);
   c.style.borderLeftColor = colorOf(r.author);
   $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${r.time ? `<span class="tm">🕘 ${esc(tmLabel(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${catTag(r.category)}${stTag(r)} ${(r.products || []).map(p => `<b class="prd">${esc(p)}</b>`).join(' ')}${r.photos.length ? ' <span class="muted">📷' + r.photos.length + '</span>' : ''}`;
-  $('.l3', c).textContent = whoLine(r) || '(병원 미입력)';
+  $('.l3', c).textContent = isEtc(r.category) ? '' : (whoLine(r) || '(병원 미입력)');
   const l2 = $('.l2', c);
   if (gone(r)) l2.textContent = `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 할 일 목록'} · 사유: ${r.moveReason || '-'}`;
   else if (isSales(r.category)) l2.textContent = r.content ? r.content : (r.plan ? '📝 ' + r.plan : '');
@@ -1494,7 +1497,7 @@ const listParts = v => Array.isArray(v) ? v.slice() : String(v || '').split(',')
 function whoFields(cur, editable, changed, opts = {}) {
   const el = h(`<div>
     <label class="f">대분류</label><div class="pick" id="wCat"></div>
-    <label class="f">아이템 <span class="muted" id="wItHint" style="font-weight:400">(눌러서 선택 · 여러 개 가능)</span></label><div class="pick" id="wIt"></div>
+    <div id="wItW"><label class="f">아이템 <span class="muted" id="wItHint" style="font-weight:400">(눌러서 선택 · 여러 개 가능)</span></label><div class="pick" id="wIt"></div></div>
     <div id="wSpec"><label class="f">규격 <span class="muted" style="font-weight:400">(여러 개 선택 가능)</span></label><div class="pick" id="wSp"></div></div>
     <div id="wQs"><label class="f">🔍 교수 이름으로 바로 찾기</label><input id="wQsi" placeholder="교수 이름을 입력하면 병원·진료과까지 한 번에 채워져요" autocomplete="off"><div id="wQsr"></div></div>
     <div id="wEv"><label class="f">행사명 <span class="muted" style="font-weight:400">(선택)</span></label><input name="title" placeholder="예) 대한비뇨의학회 추계학술대회" autocomplete="off">
@@ -1657,8 +1660,9 @@ function whoFields(cur, editable, changed, opts = {}) {
   function drawAll() {
     const cat = cur.category;
     show('wQs', editable && isSales(cat) && S.master.professors.length > 0);
-    show('wDept', cat !== '납품' && !isEv(cat)); show('wProf', isSales(cat)); show('wPat', cat === '처방전');
-    show('wEv', isEv(cat)); show('wHosp', !isEv(cat)); show('lk', !isEv(cat)); show('wSpec', cat === '샘플');
+    show('wDept', cat !== '납품' && !isEv(cat) && !isEtc(cat)); show('wProf', isSales(cat)); show('wPat', cat === '처방전');
+    show('wEv', isEv(cat)); show('wHosp', !isEv(cat) && !isEtc(cat)); show('lk', !isEv(cat) && !isEtc(cat)); show('wSpec', cat === '샘플');
+    show('wItW', !isEtc(cat));
     if (isEv(cat) && !cur.depts.length && V('dept')) cur.depts = [V('dept')];
     drawCat(); drawItems(); drawSpec(); drawPats(); drawDm(); drawAtt(); drawPickers(); refreshLinks();
     if (opts.onCat) opts.onCat(cat);
@@ -1759,9 +1763,9 @@ function openRecord(rec, after) {
     who.sync();
     const sales = isSales(cur.category);
     return { id: cur.id, date: F('date').value, time: multiDay() ? '' : (cur.time || ''), endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
-      category: cur.category, products: cur.products.slice(), hospital: cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : cur.dept,
+      category: cur.category, products: isEtc(cur.category) ? [] : cur.products.slice(), hospital: isEtc(cur.category) ? '' : cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : isEtc(cur.category) ? '' : cur.dept,
       attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
-      professor: cur.professor, patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
+      professor: isSales(cur.category) ? cur.professor : '', patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
       plan: sales ? F('plan').value : '', content: sales ? F('content').value : F('memo').value, done: !!cur.done };
   };
   function changed() { if (!editable) return; dirty = true; setSt('입력 중…'); drawStatus(); clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 1200); }
@@ -2336,7 +2340,7 @@ async function fillHist(box, q) {
   const personOf = r => r.category === '처방전' ? (r.patient ? '🧑 ' + r.patient + ' (환자)' : '(환자 미입력)') : r.category === '납품' ? '📦 납품' : r.category === '샘플' ? '🎁 샘플' : r.category === '일정' ? '📌 ' + (r.title || '일정') : (r.professor || '(교수 미입력)');
   const tree = {};
   list.forEach(r => {
-    const hk = r.hospital || '(병원 미입력)', dk = r.dept || (r.category === '납품' ? '납품' : '진료과 미입력'), a = (tree[hk] = tree[hk] || {}), b = (a[dk] = a[dk] || {});
+    const hk = isEtc(r.category) ? '🏢 기타 (내근 등)' : r.hospital || '(병원 미입력)', dk = isEtc(r.category) ? '메모' : r.dept || (r.category === '납품' ? '납품' : '진료과 미입력'), a = (tree[hk] = tree[hk] || {}), b = (a[dk] = a[dk] || {});
     let pks = [personOf(r)];
     if (r.category === '처방전') { const ns = String(r.patient || '').split(',').map(x => x.trim()).filter(Boolean); if (ns.length) pks = (q.patient ? ns.filter(n => n === q.patient) : ns).map(n => '🧑 ' + n + ' (환자)'); }
     pks.forEach(pk => (b[pk] = b[pk] || []).push(r));
@@ -2516,23 +2520,23 @@ const GUIDE = [
     pic: () => `<div class="gp-pop"><div class="gp-ph">새 일정<span class="gp-x">×</span></div>
       <div class="gp-l">날짜 · 시간 ${nb(1)}</div><div class="gp-move" style="margin:0"><span class="gp-in" style="margin:0">2026-12-04</span><span class="gp-tmc">🕘 오전 9시 <span class="gp-btn">바꾸기</span> <span class="gp-btn">✕</span></span></div>
       <div class="gp-tpop"><b>🕘 시간 선택</b><div><span class="gp-rd"></span>시간 없음</div><div class="gp-tg">오전</div><div class="gp-r2"><span><span class="gp-rd"></span>오전 8시</span><span class="on"><span class="gp-rd on"></span>오전 9시</span></div><div class="gp-tg">오후</div><div class="gp-r2"><span><span class="gp-rd"></span>오후 12시</span><span><span class="gp-rd"></span>오후 1시</span></div></div>
-      <div class="gp-l">대분류 ${nb(2)}</div><div class="gp-chips"><span class="on">영업</span><span>납품</span><span>처방전</span><span>샘플</span><span>일정</span></div>
+      <div class="gp-l">대분류 ${nb(2)}</div><div class="gp-chips"><span class="on">영업</span><span>납품</span><span>처방전</span><span>샘플</span><span>일정</span><span>기타</span></div>
       <div class="gp-l">아이템 ${nb(3)}</div><div class="gp-chips"><span class="on">✓ 클리어페트라</span><span>HP</span><span class="more">＋ 5개 더보기</span></div>
       <div class="gp-l">병원명 ${nb(4)}</div><div class="gp-in">서울</div><div class="gp-chips"><span>서울대병원</span><span>서울성모병원</span></div>
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
-    extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th></tr>
-      <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>하루짜리: 날짜 + 시간(선택)<br>여러 날: 시작일 + 종료일 (시간 없음)</td></tr>
-      <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td></tr>
-      <tr><td>병원</td><td>○</td><td>○</td><td>○</td><td>○</td><td>－</td></tr>
-      <tr><td>진료과</td><td>○</td><td>－</td><td>○</td><td>○</td><td>여러 개</td></tr>
-      <tr><td>사람</td><td>교수</td><td>－</td><td>환자 <b>여러 명</b> + 각자 신규/재환/재등록</td><td>－</td><td>참석자 (🔔 알림)</td></tr>
-      <tr><td>내용</td><td>계획 / 결과</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>행사명·장소·메모, 종료일</td></tr></table>` },
+    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요. 사무실 <b>내근</b>처럼 병원과 상관없는 일은 <b>기타</b> → 메모 칸만 나와요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th><th>기타</th></tr>
+      <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>하루짜리: 날짜 + 시간(선택)<br>여러 날: 시작일 + 종료일 (시간 없음)</td><td>날짜 + 시간(선택)</td></tr>
+      <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td><td>－</td></tr>
+      <tr><td>병원</td><td>○</td><td>○</td><td>○</td><td>○</td><td>－</td><td>－</td></tr>
+      <tr><td>진료과</td><td>○</td><td>－</td><td>○</td><td>○</td><td>여러 개</td><td>－</td></tr>
+      <tr><td>사람</td><td>교수</td><td>－</td><td>환자 <b>여러 명</b> + 각자 신규/재환/재등록</td><td>－</td><td>참석자 (🔔 알림)</td><td>－</td></tr>
+      <tr><td>내용</td><td>계획 / 결과</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>메모 + 완료 체크</td><td>행사명·장소·메모, 종료일</td><td><b>메모만</b> + 완료 체크<br><small>내근·기타 업무</small></td></tr></table>` },
   { k: 'rx', t: '🧑 처방전', h: '처방전 — 환자 여러 명을 한 번에',
     d: '한 병원에서 여러 환자의 처방전을 회수하면, 일정 하나에 환자를 모두 넣으세요. 환자마다 처방 종류를 따로 고를 수 있어요.',
-    pic: () => `<div class="gp-pop"><div class="gp-l">대분류</div><div class="gp-chips"><span>영업</span><span>납품</span><span class="on">처방전</span><span>샘플</span><span>일정</span></div>
+    pic: () => `<div class="gp-pop"><div class="gp-l">대분류</div><div class="gp-chips"><span>영업</span><span>납품</span><span class="on">처방전</span><span>샘플</span><span>일정</span><span>기타</span></div>
       <div class="gp-l">환자 ${nb(1)}</div>
       <div class="gp-ptrow"><b>김환자</b><span class="gp-chips"><span class="on">신규</span><span>재환</span><span>재등록</span></span><span class="gp-btn">📖</span><span class="gp-btn">✕</span></div>
       <div class="gp-ptrow"><b>이환자</b><span class="gp-chips"><span>신규</span><span class="on">재환</span><span>재등록</span></span>${nb(2)}<span class="gp-btn">📖</span><span class="gp-btn">✕ ${nb(4)}</span></div>
