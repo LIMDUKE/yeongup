@@ -178,6 +178,8 @@ span.tmchip{display:inline-block}
 .evs.thin{width:100%;padding-bottom:2px}
 @media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
+.rc.mini{padding:7px 10px;opacity:.85}.rc.mini .mtx{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.rc.mini .mw{color:var(--sub)}.rc.mini .tm{margin-right:4px}
 .tmadd{border:1.5px dashed #9dbaf5;background:#f6f9ff;color:#1f55c7;border-radius:10px;padding:9px 14px;font-weight:700;font-size:15px}
 .tmchip{display:inline-flex;align-items:center;gap:6px;background:#eaf1ff;border:1px solid #9dbaf5;border-radius:10px;padding:5px 6px 5px 12px;color:#1f55c7;font-size:15px}
 .tmchip button{border:1px solid #c9d8f7;background:#fff;border-radius:8px;padding:4px 9px;font-size:13px;color:#1f55c7}
@@ -1206,7 +1208,14 @@ function prefetch() {
 function invalidate() { S.fresh = {}; }
 /* 다시 그릴 때 화면이 맨 위로 튀지 않게 스크롤 위치를 지켜 줌 */
 try { history.scrollRestoration = 'manual'; } catch (e) {}
-function keepScroll(fn) { const y = window.scrollY; fn(); if (y) { window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
+/* 다시 그려도 보던 위치 그대로 — 화면 전체 + (PC) 오른쪽 일정 목록·할 일 칸의 자체 스크롤까지 */
+const SCROLL_BOXES = ['.side', '.dpanel', '.side .todo .tl', '.week'];
+function keepScroll(fn) {
+  const y = window.scrollY, inner = SCROLL_BOXES.map(q => { const e = document.querySelector(q); return e ? e.scrollTop : 0; });
+  fn();
+  const put = () => { if (y) window.scrollTo(0, y); SCROLL_BOXES.forEach((q, i) => { const e = document.querySelector(q); if (e && inner[i]) e.scrollTop = inner[i]; }); };
+  put(); requestAnimationFrame(put);
+}
 const sideTodo = () => S.view === 'month' && innerWidth >= 900;
 let _rw = innerWidth; addEventListener('resize', () => { if ((innerWidth >= 900) !== (_rw >= 900) && S.tab === 'cal' && !document.querySelector('.ov')) renderCal(); _rw = innerWidth; });
 async function renderCal() {
@@ -1358,6 +1367,15 @@ function drawDayGroups(box, list) {
 }
 function recCard(r, showDate, after) {
   const st = stOf(r);
+  /* 달력(그날 목록·주 보기)에서 완료·연기·보류된 일정은 한 줄로 짧게 — 누르면 자세히 */
+  if (!showDate && (st === '완료' || gone(r))) {
+    const c = h(`<div class="rc mini${gone(r) ? ' gone' : ''}"><span class="mtx"></span></div>`);
+    c.style.borderLeftColor = colorOf(r.author);
+    $('.mtx', c).innerHTML = `${r.time ? `<span class="tm">${esc(tmShort(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${stTag(r)} ${catTag(r.category)} <span class="mw"></span>`;
+    $('.mw', c).textContent = [(r.products || []).join(' '), whoLine(r)].filter(Boolean).join(' · ');
+    c.onclick = () => openRecord(r, after);
+    return c;
+  }
   const c = h(`<div class="rc${gone(r) ? ' gone' : ''}${st === '예정' || st === '미처리' ? ' planned' : ''}"><div class="l1"></div><div class="l3"></div><div class="l2"></div></div>`);
   c.style.borderLeftColor = colorOf(r.author);
   $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${r.time ? `<span class="tm">🕘 ${esc(tmLabel(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${catTag(r.category)}${stTag(r)} ${(r.products || []).map(p => `<b class="prd">${esc(p)}</b>`).join(' ')}${r.photos.length ? ' <span class="muted">📷' + r.photos.length + '</span>' : ''}`;
@@ -2199,7 +2217,9 @@ function openDeliv(name, startItem) {
   keys.forEach(k => { $(`[name=${k}]`, body).value = x[k] || ''; init[k] = x[k] || ''; });
   /* 서류: '' = 공통, 그 외 = 아이템별 */
   const { docs, meth } = splitDeliv(x);
-  const docsInit = JSON.stringify([docs, meth]);
+  /* 빈 칸은 비교에서 빼기 (안 고쳤는데 저장되는 일 방지) */
+  const norm = () => JSON.stringify([docs, meth].map(o => Object.keys(o).sort().filter(k => (o[k] || '').trim()).map(k => [k, o[k]])));
+  const docsInit = norm();
   let tab = startItem || '';
   const TA = $('[name=docText]', body), TM = $('[name=methText]', body);
   const keep = () => { docs[tab] = TA.value; meth[tab] = TM.value; };
@@ -2270,13 +2290,15 @@ function openDeliv(name, startItem) {
     title: `📦 ${name} 납품 정보`, body, foot, wide: true,
     onClose: async () => {
       keep();
-      const v = {}; let ch = JSON.stringify([docs, meth]) !== docsInit;
+      const v = {}; let ch = norm() !== docsInit;
       keys.forEach(k => { v[k] = $(`[name=${k}]`, body).value; if (v[k] !== init[k]) ch = true; });
       if (!ch) return;
       v.delivDocs = docs[''] || ''; v.delivMethod = meth[''] || '';
       v.delivItemDocs = {}; Object.keys(docs).forEach(k => { if (k) v.delivItemDocs[k] = docs[k]; }); Object.keys(meth).forEach(k => { if (k) v.delivItemDocs[MK + k] = meth[k]; });
-      try { await api('saveHospital', { hospital: Object.assign({ name }, v) }); await loadMaster(); toast('납품 정보가 저장되었습니다'); if (S.tab === 'deliv') renderDeliv(); }
-      catch (e) { if (!confirm('저장에 실패했습니다: ' + e.message + '\n그래도 닫을까요?')) return false; }
+      /* 창은 바로 닫고(원래 보던 일정 창으로 돌아감), 저장은 뒤에서 */
+      api('saveHospital', { hospital: Object.assign({ name }, v) })
+        .then(() => loadMaster()).then(() => { toast('납품 정보가 저장되었습니다'); if (S.tab === 'deliv' && !document.querySelector('.ov')) renderDeliv(); })
+        .catch(e => alert('납품 정보 저장에 실패했습니다: ' + e.message + '\n다시 열어서 한 번 더 저장해 주세요.'));
     }
   });
   $('.btn-pri', foot).onclick = () => m.close();
@@ -2484,8 +2506,8 @@ const GUIDE = [
     pic: () => `<div class="gp-cal"><div class="gp-bar"><span class="gp-btn">오늘</span><span class="gp-btn">◀</span><b>12월</b><span class="gp-btn">▶</span><span class="sp"></span>${nb(4)}<span class="gp-seg"><span>주</span><span class="on">월</span><span>년</span></span>${nb(5)}<span class="gp-btn">가 글자로 보기</span></div>
       <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
         ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}</div>${d >= 5 ? `<div class="gp-evb ${d === 5 ? 'st' : d === 7 ? 'en' : 'mid'}">${d === 5 ? '📌 학회' : d === 7 ? '~ 학회' : ''}</div>` : ''}${d === 3 ? nb(1) : ''}${d === 6 ? nb(8) : ''}</div>`).join('')}</div>
-        <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card dash"><span class="gp-tm">🕘 오전 9시</span> [임] 영업 <span class="gp-tag">예정</span><br><small>서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div></div></div></div>`,
-    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
+        <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card plain" style="padding:3px 6px;opacity:.8"><small>9시 [임] <span class="gp-tag ok">✓ 완료</span> 영업 · 서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div></div></div></div>`,
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
     tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 하루짜리 일정 · <i class="gd g"></i> 연기·보류 · <span class="gp-evline"></span> 여러 날 일정' },
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
@@ -2552,7 +2574,8 @@ const GUIDE = [
     pic: () => `<div class="gp-pop"><div class="gp-ph">📦 서울대병원 납품 정보<span class="gp-x">×</span></div><div class="gp-l">📍 납품 장소 · 📝 메모 ${nb(1)}</div><div class="gp-in">본관 지하 1층 물류팀</div>
       <div class="gp-l">아이템별 안내 ${nb(2)}</div><div class="gp-chips"><span class="on">● 공통</span><span>● 카테터</span><span>HP</span><span class="more">＋ 새 아이템</span></div>
       <div class="gp-l">📄 서류 → 🚚 납품 방법 → 🖼 사진 ${nb(3)}</div><div class="gp-in big">1. 구매사이트 접속 → 납품명세서 출력…</div></div>`,
-    steps: ['맨 위에 <b>납품 장소</b>와 직원 <b>메모</b>', '<b>[공통]</b> 또는 <b>아이템 버튼</b>을 누르면 그 아이템 전용 안내로 바뀌어요 (● = 적혀 있음)', '<b>서류 작성 방법 → 납품 방법 → 사진</b> 순서. 사이트 주소를 적으면 누를 수 있는 링크가 돼요'] },
+    steps: ['맨 위에 <b>납품 장소</b>와 직원 <b>메모</b>', '<b>[공통]</b> 또는 <b>아이템 버튼</b>을 누르면 그 아이템 전용 안내로 바뀌어요 (● = 적혀 있음)', '<b>서류 작성 방법 → 납품 방법 → 사진</b> 순서. 사이트 주소를 적으면 누를 수 있는 링크가 돼요'],
+    tip: '일정 쓰기에서 [📦 납품 정보 보기]로 열었다면, × (또는 휴대폰 뒤로가기)로 닫으면 <b>보던 일정 창으로 바로 돌아가요</b>. 고친 내용은 뒤에서 자동 저장돼요.' },
   { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
     d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
     pic: () => `<div class="gp-move"><span class="gp-sel">영업 ▾</span><span class="gp-sel">서울대병원 ▾</span><span class="gp-sel">흉부외과 ▾</span><span class="gp-sel">교수 전체 ▾</span><span class="gp-sel">아이템 전체 ▾</span><span class="gp-pbtn">조회 ${nb(1)}</span></div>
