@@ -1402,7 +1402,8 @@ async function openReport(day0) {
     const mine = r => r.author === me || (isEv(r.category) && (r.attendees || []).includes(me));
     const ord = (a, b) => (a.time || '99').localeCompare(b.time || '99') || String(a.created || '').localeCompare(String(b.created || ''));
     const done = recs.filter(r => on(r, day) && mine(r) && (stOf(r) === '완료' || r.status === '일정')).sort(ord);
-    const plan = recs.filter(r => on(r, nx) && mine(r) && (r.status === '예정' || r.status === '일정')).sort(ord);
+    /* 다음 근무일은 연기·보류만 빼고 모두 (기타처럼 미리 '완료'로 저장된 것도 포함) */
+    const plan = recs.filter(r => on(r, nx) && mine(r) && !gone(r)).sort(ord);
     /* 날짜가 들어간 제목: "12월 4일 (금) 보고드립니다." / "12월 7일 (월) 일정입니다." */
     const mk = (list, isDone) => list.length ? list.map((r, i) => { const d = detail ? rpDetail(r, isDone) : ''; return rpLine(r, i + 1) + (d ? '\n' + d : ''); }) : [isDone ? '(완료한 일정 없음)' : '(적어 둔 일정 없음)'];
     const txt = [`${fmtD(day)} 보고드립니다.`, ...mk(done, true), '', `${fmtD(nx)} 일정입니다.`, ...mk(plan, false), '', '오늘도 수고많으셨습니다'].join('\n');
