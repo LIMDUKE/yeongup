@@ -9,6 +9,9 @@
 <title>영업일지</title>
 <style>
 html{touch-action:manipulation}body{overflow-x:hidden}
+.mwrap,.mwrap>*,#calbox,main{min-width:0;max-width:100%}.chip,.evb{max-width:100%}
+/* 휴대폰: 안쪽 내용이 넓어도 화면 폭을 넘지 않게 (넘으면 브라우저가 화면을 축소해 위쪽 머리글이 좁아 보임) */
+@media (max-width:899px){html,body{max-width:100vw;overflow-x:hidden}main{overflow-x:hidden;width:100%;box-sizing:border-box}header.top{width:100%;box-sizing:border-box}}
 :root{--pri:#2f6fed;--pri-d:#1f55c7;--bg:#f4f6fa;--card:#fff;--line:#e2e6ee;--txt:#1d2433;--sub:#6b7487;--red:#e0464e;--sun:#e0464e;--sat:#2f6fed;--ok:#1f9d55}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;font-size:17px;-webkit-text-size-adjust:100%}
@@ -48,9 +51,9 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .legend{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 10px}
 .legend span{font-size:13px;padding:3px 9px;border-radius:20px;color:#fff}
 /* 월 */
-.month{display:grid;grid-template-columns:repeat(7,1fr);background:var(--line);gap:1px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--line);gap:1px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .month .dow{background:#f8f9fc;text-align:center;font-weight:700;padding:8px 0;font-size:15px}
-.cell{background:#fff;min-height:110px;padding:5px;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.cell{min-width:0;background:#fff;min-height:110px;padding:5px;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden}
 .cell:hover{background:#f6f9ff}
 .cell.out{background:#fafbfc}.cell.out .dn{opacity:.4}
 .dn{font-weight:700;font-size:15px}
