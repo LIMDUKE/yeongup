@@ -185,6 +185,7 @@ span.tmchip{display:inline-block}
 .rpdet{display:flex;align-items:center;gap:8px;justify-content:center;font-size:15px;margin:2px 0}.rpdet input{width:18px;height:18px;margin:0}
 @keyframes slL{from{transform:translateX(40px);opacity:.3}to{transform:none;opacity:1}}@keyframes slR{from{transform:translateX(-40px);opacity:.3}to{transform:none;opacity:1}}
 .dpanel.sl-l{animation:slL .22s ease-out}.dpanel.sl-r{animation:slR .22s ease-out}
+.todo .take{margin-left:6px;padding:3px 9px;font-size:13px}
 .rptxt{width:100%;min-height:260px;font-size:15px;line-height:1.6;font-family:inherit}
 .dph .rpbtn{margin-right:6px;white-space:nowrap}
 .dph .btn-pri{white-space:nowrap}.dph b{white-space:nowrap}
@@ -308,8 +309,8 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 /* ※ 시트 열 순서는 바꾸지 말 것 — 새 열은 항상 맨 뒤에 추가 */
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
-  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','작성자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
-    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간']] },
+  records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','담당자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
+    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간'],['writer','작성자']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시'],
     ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진'],['delivItemDocs','아이템별서류']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
@@ -324,7 +325,7 @@ var TABLES = {
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 10; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 11; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -355,7 +356,7 @@ function makeCore(rawStore, env) {
   function toRecord(r) {
     return { id: r.id, date: r.date, category: r.category || '영업', products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, patient: r.patient, rxType: r.rxType, plan: r.plan, content: r.content, photos: parseJ(r.photos),
-      status: r.status || '완료', todoId: r.todoId, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, attendees: splitList(r.attendees), spec: splitList(r.spec), time: r.time, created: r.created, updated: r.updated };
+      status: r.status || '완료', todoId: r.todoId, writer: r.writer || r.author, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, attendees: splitList(r.attendees), spec: splitList(r.spec), time: r.time, created: r.created, updated: r.updated };
   }
   function toTodo(t) {
     return { id: t.id, title: t.title, category: t.category || '영업', products: splitList(t.products), hospital: t.hospital, dept: t.dept, professor: t.professor,
@@ -372,7 +373,10 @@ function makeCore(rawStore, env) {
     return out.join(', ');
   }
   function strip(o) { var x = {}; for (var k in o) if (k !== '_row' && k !== 'hash' && k !== 'salt') x[k] = o[k]; return x; }
-  function canEdit(rec, me) { if (rec.author !== me.id && me.role !== 'master') throw err('본인 일정만 수정할 수 있습니다'); }
+  var NOBODY = '미정'; /* 담당자 미정 */
+  /* 수정 가능: 담당자 본인 · 쓴 사람 · 관리자 · 담당자가 미정인 일정은 누구나 */
+  function canEdit(rec, me) { if (rec.author !== me.id && rec.writer !== me.id && rec.author !== NOBODY && me.role !== 'master') throw err('담당자나 쓴 사람만 수정할 수 있습니다'); }
+  function pickOwner(v, me) { v = clean(v); if (!v) return me.id; if (v === NOBODY) return NOBODY; var u = findUser(v); if (!u || !isActive(u)) throw err('담당자를 찾을 수 없습니다: ' + v); return u.id; }
   function addLog(t, text) { return (t.log ? t.log + '\n' : '') + env.now().slice(0, 16) + ' ' + text; }
 
   function makeToken(id) {
@@ -471,10 +475,12 @@ function makeCore(rawStore, env) {
       if (!cur) throw err('기록을 찾을 수 없습니다 (삭제되었을 수 있음)');
       canEdit(cur, me);
       if (cur.status === '연기' || cur.status === '보류') d.status = cur.status;
+      if (r.author !== undefined) d.author = pickOwner(r.author, me);
+      if (!cur.writer) d.writer = cur.author;
       store.put('records', cur._row, d);
     } else {
       id = env.uuid();
-      d.id = id; d.author = me.id; d.photos = '[]'; d.created = d.updated; d.deleted = '';
+      d.id = id; d.author = pickOwner(r.author, me); d.writer = me.id; d.photos = '[]'; d.created = d.updated; d.deleted = '';
       store.add('records', d);
     }
     var mc = autoRegister(d, me);
@@ -513,24 +519,17 @@ function makeCore(rawStore, env) {
     }
     return { old: toRecord(findRecord(cur.id)), moved: toRecord(findRecord(id)) };
   };
-  /* 못 간 일정: 보류 → 할 일 목록으로 */
+  /* 못 간 일정: 보류 → 오늘 날짜 '담당 미정' 일정으로 다시 올림 (원래 날짜에는 '보류' 흔적) */
   H.holdRecord = function (b, me) {
     var cur = findRecord(clean(b.id)), reason = clean(b.reason) || '사유 없음', now = env.now();
     if (!cur) throw err('기록을 찾을 수 없습니다');
     canEdit(cur, me);
-    var t = cur.todoId ? findTodo(cur.todoId) : null;
-    if (t) {
-      store.put('todos', t._row, { assignee: '', recordId: '', status: '대기', doneAt: '', updated: now, log: addLog(t, me.id + ' 보류 (' + reason + ') → 할 일로 되돌림') });
-    } else {
-      var tid = env.uuid();
-      store.add('todos', { id: tid, title: cur.plan || cur.content || [cur.hospital, cur.professor || cur.patient].filter(Boolean).join(' '), category: cur.category,
-        products: cur.products, hospital: cur.hospital, dept: cur.dept, professor: cur.professor, patient: cur.patient, rxType: cur.rxType,
-        due: '', dueLabel: '', createdBy: me.id, created: now, assignee: '', recordId: '', status: '대기', updated: now, deleted: '',
-        log: now.slice(0, 16) + ' ' + me.id + ' 일정 보류 (' + cur.date + ', ' + reason + ')' });
-      store.put('records', cur._row, { todoId: tid });
-    }
+    var id = env.uuid(), td = /^\d{4}-\d{2}-\d{2}$/.test(clean(b.today)) ? clean(b.today) : now.slice(0, 10);
+    store.add('records', { id: id, date: td, category: cur.category, products: cur.products, author: NOBODY, writer: me.id, hospital: cur.hospital, dept: cur.dept,
+      professor: cur.professor, patient: cur.patient, rxType: cur.rxType, plan: cur.plan || cur.content, content: '', photos: '[]', status: cur.status === '일정' ? '일정' : '예정',
+      time: '', place: cur.place, title: cur.title, attendees: (cur.attendees || ''), spec: (cur.spec || ''), endDate: '', created: now, updated: now, deleted: '' });
     store.put('records', cur._row, { status: '보류', moveReason: reason, movedTo: '', updated: now });
-    return { old: toRecord(findRecord(cur.id)), todos: H.listTodos({}) };
+    return { old: toRecord(findRecord(cur.id)), moved: toRecord(findRecord(id)), todos: [] };
   };
   H.uploadPhoto = function (b, me) {
     var cur = findRecord(clean(b.id));
@@ -761,7 +760,13 @@ function makeCore(rawStore, env) {
     store.all('notices').forEach(function (n) { if (n.user === me.id) seen[n.recordId + '|' + n.stage] = 1; });
     var out = [];
     store.all('records').forEach(function (r) {
-      if (r.deleted === 'Y' || r.category !== '일정' || r.status === '연기' || r.status === '보류') return;
+      if (r.deleted === 'Y' || r.status === '연기' || r.status === '보류') return;
+      /* 다른 사람이 나를 담당자로 지정한 일정: '지정됨' 알림 한 번 */
+      if (r.category !== '일정') {
+        if (r.author === me.id && r.writer && r.writer !== me.id && (r.endDate || r.date) >= td && r.status === '예정' && !seen[r.id + '|assigned'])
+          out.push({ record: toRecord(r), stages: ['assigned'], diff: dayDiff(r.date, td) });
+        return;
+      }
       if (splitList(r.attendees).indexOf(me.id) < 0) return;
       if ((r.endDate || r.date) < td) return;
       var st = [], diff = dayDiff(r.date, td);
@@ -778,7 +783,7 @@ function makeCore(rawStore, env) {
     (b.items || []).forEach(function (it) {
       (it.stages || []).forEach(function (stg) {
         var k = clean(it.recordId) + '|' + clean(stg);
-        if (!seen[k] && /^(added|d2|d1|d0)$/.test(clean(stg))) { store.add('notices', { user: me.id, recordId: clean(it.recordId), stage: clean(stg), at: now }); seen[k] = 1; }
+        if (!seen[k] && /^(added|d2|d1|d0|assigned)$/.test(clean(stg))) { store.add('notices', { user: me.id, recordId: clean(it.recordId), stage: clean(stg), at: now }); seen[k] = 1; }
       });
     });
     return true;
@@ -846,7 +851,7 @@ function makeCore(rawStore, env) {
     if (nid === oldId) throw err('지금과 같은 이름입니다');
     if (findUser(nid)) throw err('이미 있는 이름입니다');
     store.put('users', u._row, { id: nid });
-    store.all('records').forEach(function (r) { if (r.author === oldId) store.put('records', r._row, { author: nid }); });
+    store.all('records').forEach(function (r) { var p = {}; if (r.author === oldId) p.author = nid; if (r.writer === oldId) p.writer = nid; if (p.author || p.writer) store.put('records', r._row, p); });
     store.all('todos').forEach(function (t) {
       var p = {}; if (t.assignee === oldId) p.assignee = nid; if (t.createdBy === oldId) p.createdBy = nid;
       if (Object.keys(p).length) store.put('todos', t._row, p);
@@ -908,9 +913,23 @@ function makeCore(rawStore, env) {
         if (parts.indexOf(OLD_RX) >= 0) { store.put(t, r._row, { products: joinList(parts.map(function (x) { return x === OLD_RX ? RX_ITEM : x; })) }); n++; }
       });
     });
+    /* 할 일 → 일정으로 합치기: 아직 일정이 없는 할 일은 기한 날짜(없으면 오늘)에 일정으로 넣고, 할 일은 정리 */
+    var today = env.now().slice(0, 10), moved = 0;
+    store.all('todos').forEach(function (t) {
+      if (t.deleted === 'Y') return;
+      var rec = t.recordId ? findRecord(t.recordId) : null, now = env.now();
+      if (!rec && t.status !== '완료') {
+        var cat = t.category || '영업', ev = cat === '일정', d = /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : today;
+        store.add('records', { id: env.uuid(), date: d, category: cat, products: t.products, author: t.assignee || NOBODY, writer: t.createdBy, hospital: ev ? '' : t.hospital, dept: t.dept,
+          professor: t.professor, patient: t.patient, rxType: t.rxType, plan: isSales(cat) ? t.title : '', content: isSales(cat) ? '' : t.title, title: ev ? t.title : '',
+          photos: t.photos || '[]', status: ev ? '일정' : '예정', todoId: t.id, created: t.created || now, updated: now, deleted: '' });
+        moved++;
+      }
+      store.put('todos', t._row, { deleted: 'Y', updated: now, log: addLog(t, '일정으로 합쳐짐') });
+    });
     var old = find('products', function (x) { return x.name === OLD_RX; });
     if (old) store.del('products', old._row);
-    return n;
+    return { rx: n, moved: moved };
   }
   return { handle: handle, ensureMaster: ensureMaster, migrate: migrate };
 }
@@ -956,9 +975,10 @@ const Demo = (() => {
     core.handle({ action: 'saveRecord', token: t, record: { date: ymd2, category: '처방전', hospital: '예시대학병원', dept: '비뇨의학과', patient: '김환자', rxType: '신규', content: '처방전 회수 예정' } });
     const e1 = new Date(Date.now() + 7 * 864e5), e2 = new Date(Date.now() + 9 * 864e5), f = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     core.handle({ action: 'saveRecord', token: t, record: { date: f(e1), endDate: f(e2), category: '일정', title: '추계학술대회', place: '코엑스', dept: ['비뇨의학과', '재활의학과'], content: '부스 운영' } });
-    core.handle({ action: 'saveTodo', token: t, todo: { title: '홍길동 교수님께 신제품 카탈로그 전달', category: '영업', hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', due: ymd2, dueLabel: '날짜 지정' } });
+    core.handle({ action: 'saveRecord', token: t, record: { date: ymd2, category: '영업', author: '미정', hospital: '예시대학병원', dept: '비뇨의학과', professor: '홍길동', plan: '신제품 카탈로그 전달' } });
     core.handle({ action: 'saveHospital', token: t, hospital: { name: '예시대학병원', delivPlace: '본관 지하 1층 물류팀', delivMethod: '오전 10시~12시 사이 납품\n경비실에 먼저 연락', delivDocs: '1. https://www.example.com 접속 → 로그인\n2. 납품명세서 출력', delivItemDocs: { '샘플제품': '거래명세서 2부 + LOT 번호 기재', '납품방법::샘플제품': '수술실 앞 물품 담당자에게 직접 전달' } } });
   }
+  try { core.migrate(); } catch (e) {} /* 예전 체험 기록의 할 일도 일정으로 */
   return {
     handle: body => core.handle(body),
     photoUrl: id => photos[id] || (() => { try { return localStorage.getItem('yj_ph_' + id) || ''; } catch (e) { return ''; } })()
@@ -977,7 +997,7 @@ const addD = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const fmtD = s => { const d = pd(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; };
 const COLORS = ['#2f6fed', '#e8743b', '#19a979', '#9b59b6', '#d64569', '#0f9bb0', '#b5891b', '#5b6b8c', '#6f9a1e', '#c2410c'];
-const colorOf = name => { const i = S.master.users.indexOf(name); if (i >= 0) return COLORS[i % COLORS.length]; let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const colorOf = name => { if (name === '미정') return '#9aa3b2'; const i = S.master.users.indexOf(name); if (i >= 0) return COLORS[i % COLORS.length]; let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const isMaster = () => S.user && S.user.role === 'master';
 const photoUrl = id => API_URL ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1200` : Demo.photoUrl(id);
 const photoFull = id => API_URL ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/view` : Demo.photoUrl(id);
@@ -1242,7 +1262,6 @@ let _rw = innerWidth; addEventListener('resize', () => { if ((innerWidth >= 900)
 async function renderCal() {
   const main = $('#main'); if (!main) return;
   main.innerHTML = '';
-  if (!sideTodo()) { main.append(h('<div id="todobox"></div>')); drawTodos(); }
   const ctrl = h(`<div class="ctrl"><button class="btn-sm" id="td">오늘</button><button class="btn-sm" id="pv">◀</button><span class="ttl">${titleOf()}</span><button class="btn-sm" id="nx">▶</button>
     <div class="seg"><button data-v="week">주</button><button data-v="month">월</button><button data-v="year">년</button></div></div>`);
   if (S.view === 'month') {
@@ -1255,10 +1274,12 @@ async function renderCal() {
   ctrl.querySelectorAll('.seg button').forEach(b => { if (b.dataset.v === S.view) b.classList.add('on'); b.onclick = () => { S.view = b.dataset.v; renderCal(); }; });
   main.append(ctrl);
   const lg = h('<div class="legend"></div>');
-  S.master.users.forEach(u => { const s = h('<span></span>'); s.textContent = `${ini(u)} ${u}`; s.style.background = colorOf(u); lg.append(s); });
+  [...S.master.users, ...(NEWM() ? ['미정'] : [])].forEach(u => { const s = h('<span></span>'); s.textContent = `${ini(u)} ${u}`; s.style.background = colorOf(u); lg.append(s); });
   lg.append(h('<span class="lg2"><i class="ring"></i>예정 <i class="fill"></i>완료 <i class="grey"></i>연기·보류 <i class="ev"></i>일정</span>'));
   main.append(lg);
   const box = h('<div id="calbox"></div>'); main.append(box);
+  /* 휴대폰: 할 일·담당 미정은 맨 아래 */
+  if (!sideTodo() && S.view !== 'month') main.append(h('<div id="todobox"></div>'));
   const seq = ++calSeq, [s, e] = rangeOf(), k = rangeKey(s, e);
   const draw = () => keepScroll(() => { box.replaceChildren(calView()); drawTodos(); });
   if (S.cache[k]) { S.recs = S.cache[k]; draw(); }
@@ -1373,7 +1394,8 @@ function monthView() {
   const side = h('<div class="side"></div>');
   if (sideTodo()) side.append(h('<div id="todobox"></div>'));
   side.append(panel);
-  wrap.append(g, side);
+  /* 휴대폰: 달력 → 그날 일정 → (할 일 / 담당 미정) 순서 */
+  if (sideTodo()) wrap.append(g, side); else wrap.append(g, side, h('<div id="todobox" class="tbm"></div>'));
   return wrap;
 }
 /* ---------- 📋 보고서: 이 날 내가 완료한 일 + 다음 근무일 예정 ----------
@@ -1493,7 +1515,7 @@ function recCard(r, showDate, after) {
   $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${r.time ? `<span class="tm">🕘 ${esc(tmLabel(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${catTag(r.category)}${stTag(r)} ${(r.products || []).map(p => `<b class="prd">${esc(p)}</b>`).join(' ')}${r.photos.length ? ' <span class="muted">📷' + r.photos.length + '</span>' : ''}`;
   $('.l3', c).textContent = isEtc(r.category) ? '' : (whoLine(r) || '(병원 미입력)');
   const l2 = $('.l2', c);
-  if (gone(r)) l2.textContent = `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 할 일 목록'} · 사유: ${r.moveReason || '-'}`;
+  if (gone(r)) l2.textContent = `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 담당 미정'} · 사유: ${r.moveReason || '-'}`;
   else if (isSales(r.category)) l2.textContent = r.content ? r.content : (r.plan ? '📝 ' + r.plan : '');
   else l2.textContent = r.content || r.plan || '';
   c.onclick = () => openRecord(r, after);
@@ -1792,12 +1814,13 @@ function openRecord(rec, after) {
   if (!cur.category) cur.category = CATS()[0];
   cur.done = cur.id ? (cur.status === '완료' || cur.status === '') : false;
   const locked = gone(cur);
-  const editable = !locked && (!cur.id || cur.author === S.user.id || isMaster());
+  const editable = !locked && (!cur.id || cur.author === S.user.id || cur.writer === S.user.id || cur.author === '미정' || isMaster());
   const body = h(`<div>
     <div id="stBar" class="stwrap"></div>
     <div class="dates"><div><label class="f">날짜</label><input type="date" name="date"></div>
       <div id="tmW"><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="tmP"></div></div>
       <div id="endW"><label class="f">종료일 <span class="muted" style="font-weight:400">(여러 날이면)</span></label><input type="date" name="endDate"></div></div>
+    <div id="ownW"><label class="f">👤 담당자 <span class="muted" style="font-weight:400">(누가 할지 모르면 미정)</span></label><div class="pick" id="ownP"></div></div>
     <div id="who"></div>
     <div id="salesTxt">
       <label class="f">📝 계획 <span class="muted" style="font-weight:400">(가기 전에 간단히)</span></label><textarea name="plan" style="min-height:80px" placeholder="예) A 전달, B 내용 이야기, C 일정 잡기"></textarea>
@@ -1807,7 +1830,7 @@ function openRecord(rec, after) {
       <label class="f">📝 메모</label><textarea name="memo" style="min-height:90px"></textarea>
     </div>
     <label class="f">사진</label><div class="photos" id="phs"></div>
-    <p class="muted" style="margin-top:14px">작성자: <b>${esc(cur.author)}</b>${cur.updated ? ' · 마지막 수정 ' + esc(cur.updated.slice(0, 16)) : ''}</p>
+    <p class="muted" style="margin-top:14px">담당: <b>${esc(cur.author)}</b>${cur.writer && cur.writer !== cur.author ? ' · 쓴 사람: ' + esc(cur.writer) : ''}${cur.updated ? ' · 마지막 수정 ' + esc(cur.updated.slice(0, 16)) : ''}</p>
   </div>`);
   const foot = h(`<div class="mf"><span class="st"></span>${cur.id && (cur.author === S.user.id || isMaster()) ? '<button class="btn-red btn-sm" id="del">삭제</button>' : ''}<button class="btn-pri" id="ok">${editable ? '저장하고 닫기' : '닫기'}</button></div>`);
   const F = n => $(`[name=${n}]`, body);
@@ -1829,7 +1852,7 @@ function openRecord(rec, after) {
     const s = cur.id ? stOf(cur) : (isSales(cur.category) ? (F('content').value.trim() ? '완료' : '예정') : (cur.done ? '완료' : '예정'));
     const bar = h(`<div class="stbar2 st-${s}"><span class="stl">${ST_LABEL[s]}</span><span class="sth"></span><span class="sp"></span></div>`);
     const hint = $('.sth', bar);
-    if (locked) hint.textContent = `${cur.status === '연기' ? '📅 ' + (cur.movedTo || '') + '로 옮김' : '할 일 목록으로 보냄'} · 사유: ${cur.moveReason || '-'}`;
+    if (locked) hint.textContent = `${cur.status === '연기' ? '📅 ' + (cur.movedTo || '') + '로 옮김' : '보류 → 담당 미정으로 보냄'} · 사유: ${cur.moveReason || '-'}`;
     else if (s === '미처리') hint.textContent = '날짜가 지났어요';
     else if (s === '예정' && isSales(cur.category)) hint.textContent = '결과를 적으면 자동 완료';
     if (editable && !locked) {
@@ -1869,6 +1892,18 @@ function openRecord(rec, after) {
   F('endDate').addEventListener('input', () => { showTm(); changed(); });
   F('date').addEventListener('input', showTm);
   timePick($('#tmP', body), () => cur.time, v => { cur.time = v; changed(); }, editable);
+  /* 👤 담당자: 직원 버튼 + 미정 (내가 써도 다른 사람에게 맡길 수 있음) */
+  function drawOwn() {
+    const box = $('#ownP', body); box.innerHTML = '';
+    [...S.master.users, '미정'].forEach(u => {
+      const b = h('<button type="button"></button>'); b.textContent = u === '미정' ? '🙋 미정' : u; b.classList.toggle('on', cur.author === u);
+      if (u !== '미정') b.style.borderLeftColor = colorOf(u);
+      if (editable) b.onclick = () => { cur.author = u; drawOwn(); changed(); }; else if (cur.author !== u) return;
+      box.append(b);
+    });
+  }
+  drawOwn();
+  $('#ownW', body).style.display = NEWM() ? '' : 'none';
   showTm();
 
   /* 자동 저장 */
@@ -1880,7 +1915,7 @@ function openRecord(rec, after) {
       category: cur.category, products: isEtc(cur.category) ? [] : cur.products.slice(), hospital: isEtc(cur.category) ? '' : cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : isEtc(cur.category) ? '' : cur.dept,
       attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
       professor: isSales(cur.category) ? cur.professor : '', patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
-      plan: sales ? F('plan').value : '', content: sales ? F('content').value : F('memo').value, done: !!cur.done };
+      plan: sales ? F('plan').value : '', content: sales ? F('content').value : F('memo').value, done: !!cur.done, author: cur.author || S.user.id };
   };
   function changed() { if (!editable) return; dirty = true; setSt('입력 중…'); drawStatus(); clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 1200); }
   async function save(force) {
@@ -1904,7 +1939,7 @@ function openRecord(rec, after) {
 
   /* 날짜 옮기기 / 보류 */
   function askMove(kind) {
-    const b = h(`<div>${kind === 'postpone' ? '<label class="f">언제로 옮길까요?</label><div class="dates"><div><input type="date" id="nd"></div><div id="ntm"></div></div>' : '<p>이 일정을 <b>할 일 목록</b>으로 돌려보냅니다.<br><span class="muted">원래 날짜에는 "보류"로 흔적이 남고, 나중에 본인이나 다른 사람이 다시 가져갈 수 있어요.</span></p>'}
+    const b = h(`<div>${kind === 'postpone' ? '<label class="f">언제로 옮길까요?</label><div class="dates"><div><input type="date" id="nd"></div><div id="ntm"></div></div>' : '<p>이 일정을 <b>오늘 날짜 · 🙋 담당 미정</b>으로 다시 올립니다.<br><span class="muted">원래 날짜에는 "보류"로 흔적이 남고, 본인이나 다른 사람이 <b>내가 맡기</b>로 다시 가져가 날짜를 정하면 돼요.</span></p>'}
       <label class="f">사유</label><div class="pick" id="rs"></div><input id="rsx" placeholder="직접 입력 (기타)" style="margin-top:8px;display:none">
       <button class="btn-pri" id="go" style="width:100%;margin-top:16px">${kind === 'postpone' ? '📅 옮기기' : '⏸ 보류하기'}</button></div>`);
     let newTime = cur.time || '';
@@ -1922,8 +1957,8 @@ function openRecord(rec, after) {
           upsertLocal(r.old); upsertLocal(r.moved); toast(`${fmtD(r.moved.date)}로 옮겼습니다`);
           if (cur.todoId) refreshTodos();
         } else {
-          const r = await api('holdRecord', { id: cur.id, reason: rs });
-          upsertLocal(r.old); S.todos = r.todos; toast('할 일 목록으로 보냈습니다');
+          const r = await api('holdRecord', { id: cur.id, reason: rs, today: today() });
+          upsertLocal(r.old); if (r.moved) { upsertLocal(r.moved); toast('오늘 · 담당 미정으로 보냈습니다'); } else { S.todos = r.todos; toast('할 일 목록으로 보냈습니다'); }
         }
         mm.close(true); m.close(true); finish();
       } catch (e) { toast(e.message); }
@@ -2005,10 +2040,12 @@ function shrink(file, max = 1600, q = 0.75) {
 S.todos = S.todos || []; S.showDone = false; S.todoOpen = (() => { try { const v = localStorage.getItem(innerWidth >= 900 ? 'yj_todo_open' : 'yj_todo_open_m'); return v ? v !== 'N' : innerWidth >= 900; } catch (e) { return innerWidth >= 900; } })();
 function refreshTodos() { api('listTodos').then(t => { S.todos = t; drawTodos(); saveBootCache(); }).catch(() => {}); }
 const dueCls = t => t.status !== '완료' && t.due && t.due < today() ? ' late' : '';
+/* 할 일 날짜 표시: "12/8(화)" + 시간이 있으면 "오전 9시" (시간은 기한표시 칸에 HH:MM으로 저장) */
+const todoTime = t => /^\d{2}:\d{2}$/.test(t.dueLabel || '') ? t.dueLabel : '';
 function dueText(t) {
   if (!t.due) return '';
-  const d = pd(t.due), lbl = t.dueLabel && t.dueLabel !== '날짜 지정' ? t.dueLabel + ' · ' : '';
-  return `${lbl}~${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`;
+  const d = pd(t.due), tm = todoTime(t);
+  return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})${tm ? ' ' + tmLabel(tm) : ''}`;
 }
 function dueOf(label) {
   const t = new Date(), day = t.getDay();
@@ -2018,8 +2055,36 @@ function dueOf(label) {
   if (label === '이번 달') return ymd(new Date(t.getFullYear(), t.getMonth() + 1, 0));
   return '';
 }
+/* 새 방식(서버 11 이상): 할 일 없이 모두 '일정'. 담당자가 '미정'인 일정만 모아서 보여 줌 */
+const NEWM = () => (S.master.ver || 0) >= 11;
+function drawUnassigned(box) {
+  const list = (S.recs || []).filter(r => r.author === '미정' && !gone(r) && stOf(r) !== '완료').sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
+  const card = h(`<div class="todo"><div class="th"><button type="button" class="tgl">${S.todoOpen ? '▾' : '▸'} 🙋 담당 미정</button><span class="muted">${list.length ? `<b style="color:var(--red)">${list.length}건</b>` : '없음'} · 보이는 기간</span></div><div class="tl"></div></div>`);
+  $('.tgl', card).onclick = () => { S.todoOpen = !S.todoOpen; try { localStorage.setItem(innerWidth >= 900 ? 'yj_todo_open' : 'yj_todo_open_m', S.todoOpen ? 'Y' : 'N'); } catch (e) {} drawTodos(); };
+  const tl = $('.tl', card);
+  if (S.todoOpen) {
+    if (!list.length) tl.append(h('<div class="muted" style="padding:6px 2px">담당자가 정해지지 않은 일정이 없어요</div>'));
+    list.forEach(r => {
+      const row = h(`<div class="ti"><div class="t1"></div><div class="t2"></div></div>`);
+      $('.t1', row).innerHTML = `<span class="due">${esc(fmtD(r.date))}</span>${catTag(r.category)}<span class="tt"></span>`;
+      $('.tt', row).textContent = first(r.plan) || first(r.content) || r.title || whoLine(r) || '(내용 없음)';
+      $('.t2', row).textContent = [whoLine(r), r.writer ? '✍ ' + r.writer : ''].filter(Boolean).join(' · ');
+      const b = h('<button type="button" class="btn-sm take">🙋 내가 맡기</button>');
+      b.onclick = async e => {
+        e.stopPropagation(); b.disabled = true;
+        try { const x = await api('saveRecord', { record: Object.assign({}, r, { author: S.user.id, done: stOf(r) === '완료' }) }); Object.assign(r, x); toast('내 일정으로 가져왔어요'); redrawCal(); }
+        catch (er) { b.disabled = false; toast(er.message); }
+      };
+      $('.t2', row).append(' ', b);
+      row.onclick = () => openRecord(r);
+      tl.append(row);
+    });
+  }
+  box.replaceChildren(card);
+}
 function drawTodos() {
   const box = $('#todobox'); if (!box) return;
+  if (NEWM()) return drawUnassigned(box);
   const all = (S.todos || []).slice();
   const open = all.filter(t => t.status !== '완료'), done = all.filter(t => t.status === '완료');
   const rank = t => (t.status === '대기' ? 0 : 1);
@@ -2051,13 +2116,14 @@ function drawTodos() {
   box.innerHTML = ''; box.append(card);
 }
 function openTodo(t0) {
-  const t = Object.assign({ id: '', title: '', category: CATS().filter(c => !isEv(c))[0], products: [], hospital: '', dept: '', professor: '', patient: '', rxType: '', due: '', dueLabel: '', status: '대기' }, t0);
+  const t = Object.assign({ id: '', title: '', category: CATS().filter(c => !isEv(c))[0], products: [], hospital: '', dept: '', professor: '', patient: '', rxType: '', due: t0 && t0.id ? '' : today(), dueLabel: '', status: '대기' }, t0);
   t.products = [...(t.products || [])];
   const isNew = !t.id;
   const canEditT = isNew || t.createdBy === S.user.id || isMaster();
   const body = h(`<div>
     <div id="tst"></div>
-    <label class="f">📅 기한</label><div class="pick" id="dueP"></div><input type="date" id="dueD" style="max-width:220px;margin-top:8px;display:none">
+    <div class="dates"><div><label class="f">날짜</label><input type="date" id="dueD"></div>
+      <div><label class="f">시간 <span class="muted" style="font-weight:400">(선택)</span></label><div id="dueT"></div></div></div>
     <div id="who"></div>
     <label class="f">📝 할 일 내용</label><textarea name="title" style="min-height:90px" placeholder="예) 최양규 교수님께 신제품 샘플 전달"></textarea>
     <label class="f">사진</label><div class="photos" id="tph"></div>
@@ -2068,24 +2134,11 @@ function openTodo(t0) {
   let dirty = false;
   const changed = () => { if (canEditT) dirty = true; };
   T.addEventListener('input', changed);
-  const drawDue = () => {
-    const box = $('#dueP', body); box.innerHTML = '';
-    ['오늘', '이번 주', '다음 주', '이번 달', '날짜 지정', '기한 없음'].forEach(n => {
-      const cur = n === '기한 없음' ? !t.due : t.dueLabel === n && !!t.due;
-      const b = h('<button type="button"></button>'); b.textContent = n; b.classList.toggle('on', cur);
-      if (canEditT) b.onclick = () => {
-        if (n === '기한 없음') { t.due = ''; t.dueLabel = ''; }
-        else if (n === '날짜 지정') { t.dueLabel = n; t.due = t.due || ymd(addD(new Date(), 1)); }
-        else { t.dueLabel = n; t.due = dueOf(n); }
-        changed(); drawDue();
-      }; else if (!cur) return;
-      box.append(b);
-    });
-    const dd = $('#dueD', body); dd.style.display = t.dueLabel === '날짜 지정' && t.due ? '' : 'none'; dd.value = t.due || ''; dd.disabled = !canEditT;
-    dd.onchange = () => { t.due = dd.value; changed(); };
-    if (t.due && t.dueLabel !== '날짜 지정') { const s = h(`<span class="muted" style="align-self:center">→ ${esc(fmtD(t.due))}까지</span>`); box.append(s); }
-  };
-  drawDue();
+  /* 날짜·시간: 일정 쓰기와 같은 방식 (시간은 [🕘 시간 추가] 팝업) */
+  if (!todoTime(t)) t.dueLabel = '';  /* 예전 '이번 주' 같은 표시는 정리 */
+  const dd = $('#dueD', body); dd.value = t.due || ''; dd.disabled = !canEditT;
+  dd.onchange = () => { t.due = dd.value; changed(); };
+  timePick($('#dueT', body), () => t.dueLabel, v => { t.dueLabel = v; changed(); }, canEditT);
   const who = whoFields(t, canEditT, changed, { noLinkEdit: true, noEv: true });
   $('#who', body).append(who.el);
   /* 상태 + 가져가기 */
@@ -2159,15 +2212,18 @@ function openTodo(t0) {
 function takeTodo(t, before) {
   const taken = !!t.assignee && t.status !== '대기';
   const b = h(`<div>${taken ? `<p><b>${esc(t.assignee)}</b> 님이 가져간 할 일을 내가 대신 가져옵니다.<br><span class="muted">${esc(t.assignee)} 님 달력의 예정 일정이 내 달력으로 옮겨집니다.</span></p>` : ''}
-    <label class="f">언제 가실 건가요?</label><input type="date" id="td" style="max-width:240px"><div class="pick" id="qd" style="margin-top:8px"></div>
+    <label class="f">언제 가실 건가요?</label><div class="dates"><div><input type="date" id="td" style="max-width:240px"></div><div id="tkT"></div></div><div class="pick" id="qd" style="margin-top:8px"></div>
     <button class="btn-pri" id="go" style="width:100%;margin-top:16px">🙋 가져가기</button></div>`);
-  const tdI = $('#td', b); tdI.value = ymd(addD(new Date(), 1));
+  const tdI = $('#td', b); tdI.value = t.due && t.due >= today() ? t.due : ymd(addD(new Date(), 1));
+  let tkTime = todoTime(t); timePick($('#tkT', b), () => tkTime, v => { tkTime = v; }, true);
   [['오늘', 0], ['내일', 1], ['모레', 2]].forEach(([n, k]) => { const x = h('<button type="button"></button>'); x.textContent = n; x.onclick = () => { tdI.value = ymd(addD(new Date(), k)); }; $('#qd', b).append(x); });
   const mm = modal({ title: '🙋 할 일 가져가기', body: b });
   $('#go', b).onclick = async () => {
     try {
       if (before) await before();
       const r = await api('takeTodo', { id: t.id, date: tdI.value });
+      /* 시간을 골랐으면 만들어진 일정에 시간도 넣기 */
+      if (tkTime && r.record) { r.record.time = tkTime; try { const s2 = await api('saveRecord', { record: r.record }); if (s2 && s2.id) r.record = s2; } catch (e) {} }
       S.todos = r.todos; upsertLocal(r.record); drawTodos();
       toast(`${fmtD(r.record.date)} 내 일정으로 들어갔습니다`);
       mm.close(true); if (S._todoModal) S._todoModal.close(true);
@@ -2430,7 +2486,7 @@ const countBy = (arr, fn) => { const m = {}; arr.forEach(x => [].concat(fn(x)).f
 function histItem(r, after) {
   const c = h(`<div class="hi${gone(r) ? ' gone' : ''}"><div class="hd"><b>${esc(fmtS(r.date))}</b>${r.time ? `<span class="tm">${esc(tmLabel(r.time))}</span>` : ''}<span class="who2"></span>${catTag(r.category)}${stTag(r)}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.rxType ? `<span class="tag">${esc(r.rxType)}</span>` : ''}${(r.spec || []).map(x => `<span class="tag">${esc(x)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div></div>`);
   const w = $('.who2', c); w.textContent = ini(r.author) + ' ' + r.author; w.style.background = colorOf(r.author);
-  if (gone(r)) c.append(Object.assign(h('<div class="hc muted"></div>'), { textContent: `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 할 일 목록'} · 사유: ${r.moveReason || '-'}` }));
+  if (gone(r)) c.append(Object.assign(h('<div class="hc muted"></div>'), { textContent: `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 담당 미정'} · 사유: ${r.moveReason || '-'}` }));
   if (r.plan) c.append(Object.assign(h('<div class="hc pl1"></div>'), { textContent: '📝 ' + r.plan }));
   if (r.content) c.append(Object.assign(h('<div class="hc"></div>'), { textContent: (isSales(r.category) ? '✅ ' : '') + r.content }));
   if (!r.plan && !r.content && !gone(r)) c.append(h('<div class="hc muted">(내용 없음)</div>'));
@@ -2449,7 +2505,7 @@ async function fillHist(box, q) {
     <div><span class="muted">기간</span><b style="font-size:16px">${esc(fmtS(list[0].date))} ~ ${esc(fmtS(list[list.length - 1].date))}</b></div>
     ${list.some(r => (r.spec || []).length) ? `<div><span class="muted">규격별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.spec || []).slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}
     <div><span class="muted">대분류별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.category || '영업').map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
-    <div><span class="muted">작성자별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
+    <div><span class="muted">담당자별</span><b style="font-size:15px;line-height:1.6">${countBy(real, r => r.author).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>
     ${prods.length ? `<div><span class="muted">아이템별</span><b style="font-size:15px;line-height:1.6">${prods.slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</b></div>` : ''}</div>`));
   const personOf = r => r.category === '처방전' ? (r.patient ? '🧑 ' + r.patient + ' (환자)' : '(환자 미입력)') : r.category === '납품' ? '📦 납품' : r.category === '샘플' ? '🎁 샘플' : r.category === '일정' ? '📌 ' + (r.title || '일정') : (r.professor || '(교수 미입력)');
   const tree = {};
@@ -2502,7 +2558,7 @@ function renderHist() {
   sel('#hh', '병원 전체', S.master.hospitals.map(x => [x.name, x.name]), q.hospital || '');
   fill(q);
   sel('#hi', '아이템 전체', [...new Set([...(S.master.products || []), 'Wellspect'])].sort((a, b) => a.localeCompare(b)).map(x => [x, x]), q.item || '');
-  sel('#ha', '작성자 전체', S.master.users.map(u => [u, u]), q.author || '');
+  sel('#ha', '담당자 전체', S.master.users.map(u => [u, u]), q.author || '');
   $('#hc', bar).onchange = () => fill(); $('#hh', bar).onchange = () => fill(); $('#hd', bar).onchange = () => fill();
   $('#hgo', bar).onclick = () => {
     const cat = $('#hc', bar).value, pv = $('#hp', bar).value;
@@ -2586,7 +2642,7 @@ async function renderAdmin() {
 /* ---------- 참석자 알림 ----------
    참석자로 들어간 사람에게: ① 처음 등록됐을 때 ② 2일 전 ③ 1일 전 ④ 시작 당일 — 단계마다 한 번씩만 뜸.
    "봤음" 기록은 서버(알림확인 시트)에 남아서 휴대폰·PC 어디서 봐도 한 번만 뜸 */
-const NT_LABEL = { added: '🆕 참석자로 등록됨', d2: '⏰ 2일 전', d1: '⏰ 내일', d0: '📍 오늘 시작' };
+const NT_LABEL = { assigned: '👤 담당자로 지정됨', added: '🆕 참석자로 등록됨', d2: '⏰ 2일 전', d1: '⏰ 내일', d0: '📍 오늘 시작' };
 let _ntBusy = false, _ntDay = '';
 async function checkNotices() {
   if (!S.user || _ntBusy || document.querySelector('.ntov')) return;
@@ -2607,9 +2663,9 @@ async function checkNotices() {
     const c = h(`<div class="ntc"><div class="ntd ${now ? 'now' : ''}"></div><div class="ntb"><div class="ntg"></div><b></b><div class="muted"></div><div class="muted nt2"></div></div><button type="button" class="btn-sm">일정 보기</button></div>`);
     $('.ntd', c).textContent = r.date > td ? (a.diff === 1 ? '내일' : 'D-' + a.diff) : r.date === td ? '오늘' : '진행 중';
     $('.ntg', c).textContent = lab;
-    $('b', c).textContent = '📌 ' + (r.title || '일정');
+    $('b', c).textContent = '📌 ' + (r.title || [(r.products || []).join(' '), whoLine(r)].filter(Boolean).join(' · ') || r.category || '일정');
     $('.ntb .muted', c).textContent = [fmtD(r.date) + (r.endDate && r.endDate > r.date ? ' ~ ' + fmtD(r.endDate) : r.time ? ' ' + tmLabel(r.time) : ''), r.place && '📍 ' + r.place, r.dept].filter(Boolean).join(' · ');
-    $('.nt2', c).textContent = `👥 ${(r.attendees || []).join(', ')} · 등록: ${r.author}`;
+    $('.nt2', c).textContent = isEv(r.category) ? `👥 ${(r.attendees || []).join(', ')} · 등록: ${r.writer || r.author}` : `✍ ${r.writer || ''} 님이 담당자로 지정 · ${first(r.plan) || first(r.content) || ''}`;
     $('button', c).onclick = () => { ack(); m.close(true); S.tab = 'cal'; S.view = 'month'; S.cur = pd(r.date); S.sel = r.date; renderShell(); setTimeout(() => openRecord(r), 300); };
     $('.ntl', body).append(c);
   });
@@ -2626,8 +2682,8 @@ const GUIDE = [
     pic: () => `<div class="gp-cal"><div class="gp-bar"><span class="gp-btn">오늘</span><span class="gp-btn">◀</span><b>12월</b><span class="gp-btn">▶</span><span class="sp"></span>${nb(4)}<span class="gp-seg"><span>주</span><span class="on">월</span><span>년</span></span>${nb(5)}<span class="gp-btn">가 글자로 보기</span></div>
       <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
         ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}</div>${d >= 5 ? `<div class="gp-evb ${d === 5 ? 'st' : d === 7 ? 'en' : 'mid'}">${d === 5 ? '📌 학회' : d === 7 ? '~ 학회' : ''}</div>` : ''}${d === 3 ? nb(1) : ''}${d === 6 ? nb(8) : ''}</div>`).join('')}</div>
-        <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-btn">📋 보고서</span> <span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card plain" style="padding:3px 6px;opacity:.8"><small>9시 [임] <span class="gp-tag ok">완</span> <span class="gp-tag">영</span> 서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div></div></div></div>`,
-    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정. 휴대폰에서는 이 목록을 <b>왼쪽으로 밀면 다음 날</b>, <b>오른쪽으로 밀면 전날</b>로 넘어가요', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 "12월 4일 (금) 보고드립니다." 아래에 그날 <b>내가 완료한 일</b>을 "1.길병원 신환처방전회수", "2.강서메가 HP 납품"처럼 <b>한 줄씩</b>(시간·보류 빼고), 이어서 <b>"12월 7일 (월) 일정입니다."</b>처럼 다음 근무일 일정(주말·공휴일 건너뜀)이 정리돼요. <b>☐ 결과·메모 내용도 함께 넣기</b>를 체크하면 줄마다 결과(예정은 계획) 내용이 "- "로 붙어요(체크는 기억돼요). 보고서는 늘 <b>오늘</b> 기준으로 열리고, 창 위 <b>◀ ▶</b>로 다른 날짜도 볼 수 있어요. 영업은 <b>계획 첫 줄</b>이 들어가니 계획을 짧게 적어 두세요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
+        <div class="gp-side"><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-btn">📋 보고서</span> <span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card plain" style="padding:3px 6px;opacity:.8"><small>9시 [임] <span class="gp-tag ok">완</span> <span class="gp-tag">영</span> 서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div><div class="gp-mini"><div>🙋 담당 미정 ${nb(6)}</div></div></div></div></div>`,
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정. 휴대폰에서는 이 목록을 <b>왼쪽으로 밀면 다음 날</b>, <b>오른쪽으로 밀면 전날</b>로 넘어가요', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 "12월 4일 (금) 보고드립니다." 아래에 그날 <b>내가 완료한 일</b>을 "1.길병원 신환처방전회수", "2.강서메가 HP 납품"처럼 <b>한 줄씩</b>(시간·보류 빼고), 이어서 <b>"12월 7일 (월) 일정입니다."</b>처럼 다음 근무일 일정(주말·공휴일 건너뜀)이 정리돼요. <b>☐ 결과·메모 내용도 함께 넣기</b>를 체크하면 줄마다 결과(예정은 계획) 내용이 "- "로 붙어요(체크는 기억돼요). 보고서는 늘 <b>오늘</b> 기준으로 열리고, 창 위 <b>◀ ▶</b>로 다른 날짜도 볼 수 있어요. 영업은 <b>계획 첫 줄</b>이 들어가니 계획을 짧게 적어 두세요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>🙋 담당 미정</b> 칸 — 아직 담당자가 없는 일정이 모여요. 휴대폰에서는 달력·그날 일정 <b>맨 아래</b>에 있어요 ("👤 담당자·미정" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
     tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 하루짜리 일정 · <i class="gd g"></i> 연기·보류 · <span class="gp-evline"></span> 여러 날 일정' },
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
@@ -2675,15 +2731,16 @@ const GUIDE = [
     pic: () => `<div class="gp-stbar"><b>예정</b><span class="sp"></span><span class="gp-btn g">☐ 완료</span><span class="gp-btn">📅 날짜 옮기기 ${nb(1)}</span><span class="gp-btn">⏸ 보류 ${nb(2)}</span></div>
       <div class="gp-l">사유 ${nb(3)}</div><div class="gp-chips"><span class="on">급한 일정</span><span>교수 부재·휴진</span><span>병원 사정</span><span>기타</span></div>
       <div class="gp-card gone">[임] 영업 연기 → 12/09<br><small>원래 날짜에 이렇게 남아요</small></div>`,
-    steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜와 <b>시간</b>을 고르면 계획 내용이 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → <b>할 일 목록</b>으로 돌아가요. 다른 직원이 대신 가져갈 수도 있어요', '<b>사유</b>를 버튼으로 골라 주세요. 히스토리에 "연기 몇 회"로 남아요'] },
-  { k: 'todo', t: '📋 할 일', h: '할 일 — 누가 갈지 정해지지 않은 일',
-    d: '누구나 할 일을 올릴 수 있고, 갈 수 있는 사람이 가져가요. 가져가면 그 사람 달력에 예정으로 들어가요.',
-    pic: () => `<div class="gp-todo"><div class="gp-th">▾ 📋 할 일 <span class="muted">대기 1 · 진행 1</span><span class="sp"></span><span class="gp-pbtn">＋ 할 일 추가 ${nb(1)}</span></div>
-      <div class="gp-ti"><span class="gp-due">~12/5(금)</span> <b>최양규 교수님 카탈로그 전달</b> ${nb(2)}<br><small>강동성심병원 / 비뇨의학과 · 담당자 없음</small></div>
-      <div class="gp-ti taken"><s><b>서울대병원 샘플 회수</b></s> ${nb(3)}<br><small>→ [김] 김영업 가져감</small></div></div>
-      <div class="gp-move"><span class="gp-pbtn">🙋 내가 가져가기</span><span class="muted">→ 날짜 고르기 → 내 달력에 예정으로 들어감</span></div>`,
-    steps: ['<b>＋ 할 일 추가</b>: 일정 쓰기 창과 같은 순서예요 — 맨 위 <b>기한</b>(오늘·이번 주·다음 주·이번 달) → <b>대분류·아이템·병원·진료과</b> → <b>할 일 내용</b> → 사진. 대분류에 <b>일정은 없어요</b> (행사·일정은 달력에서 바로 쓰기)', '할 일을 누르고 <b>🙋 내가 가져가기</b> → 갈 날짜 고르기', '누가 가져가면 <s>줄이 그어지고</s> 이름이 붙어요. 사정이 생기면 다른 사람이 <b>대신 가져오기</b> 할 수 있어요'],
-    tip: 'PC에서는 할 일이 달력 오른쪽 위에, 휴대폰에서는 달력 위 한 줄로 접혀 있어요 (눌러서 펼치기).' },
+    steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜와 <b>시간</b>을 고르면 계획 내용이 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → 오늘 날짜의 <b>🙋 담당 미정</b>으로 올라가요. 본인이나 다른 직원이 <b>내가 맡기</b>로 가져가면 돼요', '<b>사유</b>를 버튼으로 골라 주세요. 히스토리에 "연기 몇 회"로 남아요'] },
+  { k: 'todo', t: '👤 담당자·미정', h: '담당자 — 내가 써도 다른 사람에게, 모르면 미정',
+    d: '할 일과 일정을 하나로 합쳤어요. 이제 모든 입력은 <b>＋ 일정 쓰기</b> 하나로 해요. 쓸 때 <b>담당자</b>를 고르고, 누가 할지 모르면 <b>미정</b>으로 두면 돼요.',
+    pic: () => `<div class="gp-ph">＋ 일정 쓰기<span class="gp-x">×</span></div>
+      <div class="gp-row"><span class="gp-lab">날짜</span><span class="gp-in" style="margin:0">2026-12-10</span></div>
+      <div class="gp-lab" style="margin-top:6px">👤 담당자 ${nb(1)}</div><div class="gp-chips"><span class="on">임도균</span><span>김영업</span><span>🙋 미정</span></div>
+      <div class="gp-todo" style="margin-top:10px"><div class="gp-th">▾ 🙋 담당 미정 <span class="muted">2건</span> ${nb(2)}</div>
+      <div class="gp-ti"><span class="gp-due">12월 10일</span> <b>길병원 카탈로그 전달</b><br><small>길병원 · ✍ 임도균</small> <span class="gp-btn">🙋 내가 맡기 ${nb(3)}</span></div></div>`,
+    steps: ['일정을 쓸 때 <b>👤 담당자</b>를 골라요. 기본은 나, <b>다른 직원</b>을 고르면 그 사람 달력에 들어가고 그 사람이 들어올 때 <b>"담당자로 지정됨"</b> 알림이 한 번 떠요. 누가 할지 모르면 <b>🙋 미정</b>', '담당자가 <b>미정</b>인 일정은 달력에 회색 <b>[미]</b>로 보이고, 휴대폰은 맨 아래 · PC는 오른쪽 위 <b>🙋 담당 미정</b> 칸에 모여요', '<b>🙋 내가 맡기</b>를 누르면 바로 내 일정이 돼요. 날짜·시간은 맡은 사람이 필요하면 고치면 돼요'],
+    tip: '미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
   { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
     pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>
@@ -2801,7 +2858,7 @@ const GUIDE_CSS = `
 document.getElementById('gcss').textContent = GUIDE_CSS;
 /* ---------- 시작 ---------- */
 function applyBoot(d, key) {
-  if (d.master && (d.master.ver || 0) < 10 && !document.querySelector('.oldsrv')) {
+  if (d.master && (d.master.ver || 0) < 11 && !document.querySelector('.oldsrv')) {
     document.body.prepend(h('<div class="demo oldsrv" style="background:#ffe9ea;color:#a1121b">⚠ 서버(Code.gs)가 아직 예전 버전입니다. 관리자가 Apps Script에 새 Code.gs를 붙여넣고 setup 실행 → 새 버전 배포를 해야 새 기능이 제대로 동작합니다.</div>'));
   }
   if (d.master) setMaster(d.master);
