@@ -183,6 +183,8 @@ span.tmchip{display:inline-block}
 .rc.mini .mw{color:#333;font-weight:600;margin-left:4px}.rc.mini .m1{display:inline-block;min-width:20px;text-align:center;padding:0 3px;margin-left:3px;border-radius:5px;font-size:13px;font-weight:800}.rc.mini .tm{margin-right:4px}
 .rpnav{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 6px}.rpnav b{font-size:17px;min-width:150px;text-align:center}
 .rpdet{display:flex;align-items:center;gap:8px;justify-content:center;font-size:15px;margin:2px 0}.rpdet input{width:18px;height:18px;margin:0}
+@keyframes slL{from{transform:translateX(40px);opacity:.3}to{transform:none;opacity:1}}@keyframes slR{from{transform:translateX(-40px);opacity:.3}to{transform:none;opacity:1}}
+.dpanel.sl-l{animation:slL .22s ease-out}.dpanel.sl-r{animation:slR .22s ease-out}
 .rptxt{width:100%;min-height:260px;font-size:15px;line-height:1.6;font-family:inherit}
 .dph .rpbtn{margin-right:6px;white-space:nowrap}
 .dph .btn-pri{white-space:nowrap}.dph b{white-space:nowrap}
@@ -1285,6 +1287,21 @@ function ensureSel() {
   const t = today();
   S.sel = (t >= ymd(first) && t <= ymd(last)) ? t : ymd(first);
 }
+/* 아래 하루치 일정 칸을 좌우로 밀면 하루씩 이동 (왼쪽으로 밀면 다음 날, 오른쪽으로 밀면 전날) */
+function moveDay(n) {
+  const k = ymd(addD(pd(S.sel), n)); S.slide = n > 0 ? 'l' : 'r';
+  if (pd(k).getMonth() !== S.cur.getMonth()) { S.cur = new Date(pd(k).getFullYear(), pd(k).getMonth(), 1); S.sel = k; renderCal(); }
+  else { S.sel = k; redrawCal(); }
+}
+function swipeDay(el) {
+  let x0 = 0, y0 = 0, t0 = 0, on = false;
+  el.addEventListener('touchstart', e => { if (e.touches.length !== 1) return; on = true; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (!on) return; on = false;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - t0 < 800) moveDay(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
 /* 월 보기: 네이버 캘린더처럼 날짜를 누르면 아래(넓은 화면은 오른쪽)에 그날 기록이 나옴 */
 function monthView() {
   ensureSel();
@@ -1351,6 +1368,8 @@ function monthView() {
   $('.rpbtn', panel).onclick = () => openReport(today());  /* 보고서는 항상 오늘 기준 (창 안에서 ◀ ▶로 날짜 변경) */
   if (!list.length) $('.dpl', panel).append(h('<div class="empty" style="padding:18px 0">이 날의 일정이 없습니다<br><span class="muted">내일 할 일을 미리 적어 두면 "예정"으로 표시돼요</span></div>'));
   drawDayGroups($('.dpl', panel), list);
+  swipeDay(panel);
+  if (S.slide) { panel.classList.add('sl-' + S.slide); S.slide = ''; }
   const side = h('<div class="side"></div>');
   if (sideTodo()) side.append(h('<div id="todobox"></div>'));
   side.append(panel);
@@ -2608,7 +2627,7 @@ const GUIDE = [
       <div class="gp-row"><div class="gp-grid">${['일', '월', '화', '수', '목', '금', '토'].map(x => `<div class="gp-dow">${x}</div>`).join('')}
         ${[1, 2, 3, 4, 5, 6, 7].map(d => `<div class="gp-day${d === 3 ? ' sel' : ''}"><span>${d}</span><div class="gp-dots">${d === 2 ? '<i class="f"></i>' : ''}${d === 3 ? '<i class="r"></i><i class="f"></i>' : ''}</div>${d >= 5 ? `<div class="gp-evb ${d === 5 ? 'st' : d === 7 ? 'en' : 'mid'}">${d === 5 ? '📌 학회' : d === 7 ? '~ 학회' : ''}</div>` : ''}${d === 3 ? nb(1) : ''}${d === 6 ? nb(8) : ''}</div>`).join('')}</div>
         <div class="gp-side"><div class="gp-mini"><div>📋 할 일 ${nb(6)}</div></div><div class="gp-mini"><div>12월 3일 일정 ${nb(2)}</div><span class="gp-btn">📋 보고서</span> <span class="gp-pbtn">＋ 일정 쓰기 ${nb(3)}</span><div class="gp-ghead">▾ [임] 임도균 <span class="gp-tag ok">6건</span> ${nb(9)}</div><div class="gp-card plain" style="padding:3px 6px;opacity:.8"><small>9시 [임] <span class="gp-tag ok">완</span> <span class="gp-tag">영</span> 서울대병원 / 흉부외과</small></div><div class="gp-card dash"><span class="gp-tm">🕘 오후 2시</span> [임] 납품 <span class="gp-tag">예정</span> ${nb(7)}</div><div class="gp-ghead">▸ [김] 김영업 <span class="gp-tag ok">5건</span></div></div></div></div></div>`,
-    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 "12월 4일 (금) 보고드립니다." 아래에 그날 <b>내가 완료한 일</b>을 "1.길병원 신환처방전회수", "2.강서메가 HP 납품"처럼 <b>한 줄씩</b>(시간·보류 빼고), 이어서 <b>"12월 7일 (월) 일정입니다."</b>처럼 다음 근무일 일정(주말·공휴일 건너뜀)이 정리돼요. <b>☐ 결과·메모 내용도 함께 넣기</b>를 체크하면 줄마다 결과(예정은 계획) 내용이 "- "로 붙어요(체크는 기억돼요). 보고서는 늘 <b>오늘</b> 기준으로 열리고, 창 위 <b>◀ ▶</b>로 다른 날짜도 볼 수 있어요. 영업은 <b>계획 첫 줄</b>이 들어가니 계획을 짧게 적어 두세요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
+    steps: ['<b>날짜를 누르면</b> 파란 테두리로 선택돼요', '선택한 날의 <b>일정 목록</b>이 나와요. 일정을 누르면 자세히 보기·수정. 휴대폰에서는 이 목록을 <b>왼쪽으로 밀면 다음 날</b>, <b>오른쪽으로 밀면 전날</b>로 넘어가요', '<b>＋ 일정 쓰기</b>로 그 날짜에 새 일정을 적어요. 옆의 <b>📋 보고서</b>를 누르면 "12월 4일 (금) 보고드립니다." 아래에 그날 <b>내가 완료한 일</b>을 "1.길병원 신환처방전회수", "2.강서메가 HP 납품"처럼 <b>한 줄씩</b>(시간·보류 빼고), 이어서 <b>"12월 7일 (월) 일정입니다."</b>처럼 다음 근무일 일정(주말·공휴일 건너뜀)이 정리돼요. <b>☐ 결과·메모 내용도 함께 넣기</b>를 체크하면 줄마다 결과(예정은 계획) 내용이 "- "로 붙어요(체크는 기억돼요). 보고서는 늘 <b>오늘</b> 기준으로 열리고, 창 위 <b>◀ ▶</b>로 다른 날짜도 볼 수 있어요. 영업은 <b>계획 첫 줄</b>이 들어가니 계획을 짧게 적어 두세요 → <b>[복사하기]</b> 후 메신저에 붙여넣기 (휴대폰은 <b>[보내기]</b>로 바로 공유)', '<b>주 · 월 · 년</b>으로 보기를 바꿔요', '달력 칸에 <b>점</b>으로 볼지, <b>글자</b>로 볼지 고를 수 있어요', '<b>할 일</b> 목록 (아래 "할 일" 탭 참고)', '하루 일정은 <b>시간 순서</b>로 나와요 (시간을 안 고른 일정은 맨 아래). <b>완료·연기·보류</b>된 일정은 <b>한 줄로 짧게</b> 줄어들어서 남은 일정이 잘 보여요. 상태는 <b>완·연·보</b>, 대분류는 <b>영·납·처·샘·일</b> 한 글자로 나오고 뒤에 품목·병원이 이어져요 (누르면 자세히)', '학회처럼 <b>여러 날 일정</b>은 칸 맨 아래에 띠로 보여요. <b>첫날·마지막 날</b>에만 글씨가 있고 그 사이는 <b>얇은 줄</b>로 이어져요', '일정이 많은 날은 <b>사람별로 묶여서</b> 나와요. 이름 줄(▾/▸)을 누르면 <b>접고 펴기</b>. 처음엔 내 일정만 펼쳐져 있고, 위쪽 [모두 펼치기]·[모두 접기]도 있어요'],
     tip: '점 모양 뜻: <i class="gd r"></i> 예정(아직 안 감) · <i class="gd f"></i> 완료 · <i class="gd ev"></i> 하루짜리 일정 · <i class="gd g"></i> 연기·보류 · <span class="gp-evline"></span> 여러 날 일정' },
   { k: 'rec', t: '✏️ 일정 쓰기', h: '일정 쓰기 — 고르고, 적고, 닫으면 끝',
     d: '대부분 버튼만 누르면 돼요. 한 번 입력한 병원·교수·아이템은 다음부터 버튼으로 나와요.',
