@@ -196,8 +196,8 @@ span.tmchip{display:inline-block}
 .ua .m1{flex:none;display:inline-block;min-width:20px;text-align:center;padding:0 3px;border-radius:5px;font-size:13px;font-weight:800}
 .ua .ux{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--sub)}
 .ua .take{flex:none;padding:3px 9px;font-size:13px}
-/* 휴대폰: 1줄 = 날짜·대분류 …… [맡기], 2줄 = 병원/과/환자 (잘리지 않게) */
-@media (max-width:640px){.ua{flex-wrap:wrap;row-gap:2px}.ua .m1{margin-right:auto}.ua .ux{order:5;flex-basis:100%;white-space:normal;font-size:13.5px;line-height:1.35}}
+/* 1줄 = 날짜·대분류 …… [맡기], 2줄 = 병원/과/환자 (잘리지 않게) — PC·휴대폰 같음 */
+.ua{flex-wrap:wrap;row-gap:2px}.ua .m1{margin-right:auto}.ua .ux{order:5;flex-basis:100%;white-space:normal;font-size:13.5px;line-height:1.35}
 .todo .take{margin-left:6px;padding:3px 9px;font-size:13px}
 .rptxt{width:100%;min-height:260px;font-size:15px;line-height:1.6;font-family:inherit}
 .dph .rpbtn{margin-right:6px;white-space:nowrap}
@@ -2771,7 +2771,7 @@ const GUIDE = [
       <div class="gp-lab" style="margin-top:6px">👤 담당자 ${nb(1)}</div><div class="gp-chips"><span class="on">임도균</span><span>김영업</span><span>🙋 미정</span></div>
       <div class="gp-todo" style="margin-top:10px"><div class="gp-th">▾ 🙋 담당 미정 <span class="muted">2건</span> ${nb(2)}</div>
       <div class="gp-ti"><b>12/9(수)</b> <span class="gp-tag">처</span> <small>경희대병원 / 비뇨의학과 / 🧑 박민순(재등록)</small> <span class="gp-btn">🙋 맡기 ${nb(3)}</span></div><div class="gp-ti"><b>12/10(목)</b> <span class="gp-tag">영</span> <small>길병원 · 카탈로그 전달</small> <span class="gp-btn">🙋 맡기</span></div></div>`,
-    steps: ['일정을 쓸 때 <b>👤 담당자</b>를 골라요. 기본은 나, <b>다른 직원</b>을 고르면 그 사람 달력에 들어가고 그 사람이 들어올 때 <b>"담당자로 지정됨"</b> 알림이 한 번 떠요. 누가 할지 모르면 <b>🙋 미정</b>', '담당자가 <b>미정</b>인 일정은 달력에 회색 <b>[미]</b>로 보이고, 휴대폰은 맨 아래 · PC는 오른쪽 위 <b>🙋 담당 미정</b> 칸에 모여요', '한 줄에 <b>날짜 · 대분류 한 글자(처·영·납…) · 병원/과/환자</b>가 나와요 (휴대폰은 병원/과/환자가 아래 줄에 잘리지 않게). 줄을 누르면 자세히, <b>🙋 맡기</b>를 누르면 바로 내 일정이 돼요. 날짜·시간은 맡은 사람이 필요하면 고치면 돼요'],
+    steps: ['일정을 쓸 때 <b>👤 담당자</b>를 골라요. 기본은 나, <b>다른 직원</b>을 고르면 그 사람 달력에 들어가고 그 사람이 들어올 때 <b>"담당자로 지정됨"</b> 알림이 한 번 떠요. 누가 할지 모르면 <b>🙋 미정</b>', '담당자가 <b>미정</b>인 일정은 달력에 회색 <b>[미]</b>로 보이고, 휴대폰은 맨 아래 · PC는 오른쪽 위 <b>🙋 담당 미정</b> 칸에 모여요', '한 줄에 <b>날짜 · 대분류 한 글자(처·영·납…) · 병원/과/환자</b>가 나와요 (병원/과/환자는 아래 줄에 잘리지 않게). 줄을 누르면 자세히, <b>🙋 맡기</b>를 누르면 바로 내 일정이 돼요. 날짜·시간은 맡은 사람이 필요하면 고치면 돼요'],
     tip: '미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
   { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
