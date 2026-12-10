@@ -196,6 +196,8 @@ span.tmchip{display:inline-block}
 .ua .m1{flex:none;display:inline-block;min-width:20px;text-align:center;padding:0 3px;border-radius:5px;font-size:13px;font-weight:800}
 .ua .ux{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--sub)}
 .ua .take{flex:none;padding:3px 9px;font-size:13px}
+.simh{background:#fffbea;border-color:#f3dc8a}.simr{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--line);margin-top:6px}.simr span{flex:1;min-width:0}
+.mh-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mh-b{font-size:14px}
 /* 1줄 = 날짜·대분류 …… [맡기], 2줄 = 병원/과/환자 (잘리지 않게) — PC·휴대폰 같음 */
 .ua{flex-wrap:wrap;row-gap:2px}.ua .m1{margin-right:auto}.ua .ux{order:5;flex-basis:100%;white-space:normal;font-size:13.5px;line-height:1.35}
 .todo .take{margin-left:6px;padding:3px 9px;font-size:13px}
@@ -341,7 +343,7 @@ var TABLES = {
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 11; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 12; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -720,6 +722,39 @@ function makeCore(rawStore, env) {
     });
     return true;
   };
+  /* 병원 합치기 / 이름 바꾸기: from 병원의 모든 기록·할 일·교수·환자·납품 정보를 to 병원으로 (to가 없으면 이름만 바꿈) */
+  H.mergeHospital = function (b, me) {
+    var from = clean(b.from), to = clean(b.to), now = env.now(), n = 0;
+    if (!from || !to) throw err('병원 이름을 확인해주세요');
+    if (from === to) throw err('같은 병원입니다');
+    if (!findHospital(from)) throw err('병원을 찾을 수 없습니다: ' + from);
+    ['records', 'todos'].forEach(function (t) {
+      store.all(t).filter(function (r) { return r.hospital === from; }).forEach(function (r) { store.put(t, r._row, { hospital: to }); n++; });
+    });
+    ['professors', 'patients'].forEach(function (t) {
+      var rs = store.all(t).filter(function (p) { return p.hospital === from; });
+      for (var i = rs.length - 1; i >= 0; i--) {
+        var p = rs[i], dup = find(t, function (q) { return q.hospital === to && q.name === p.name; });
+        if (dup) {  /* 양쪽에 같은 이름이 있으면 하나로 (빈 칸만 채움) */
+          var fill = {}; ['dept', 'link', 'memo'].forEach(function (k) { if (p[k] && !dup[k]) fill[k] = p[k]; });
+          if (Object.keys(fill).length) store.put(t, dup._row, fill);
+          store.del(t, p._row);
+        } else store.put(t, p._row, { hospital: to, updatedBy: me.id, updated: now });
+      }
+    });
+    var src = findHospital(from), dst = findHospital(to);
+    if (!dst) store.put('hospitals', src._row, { name: to, updatedBy: me.id, updated: now });
+    else {  /* 병원 정보: 비어 있는 칸은 채우고, 메모는 이어 붙이고, 납품 사진·아이템별 서류는 합침 */
+      var d = { updatedBy: me.id, updated: now };
+      ['site', 'timetable', 'delivPlace', 'delivMethod', 'delivDocs'].forEach(function (k) { if (src[k] && !dst[k]) d[k] = src[k]; });
+      ['memo', 'delivMemo'].forEach(function (k) { if (src[k] && src[k] !== dst[k]) d[k] = dst[k] ? dst[k] + '\n' + src[k] : src[k]; });
+      var ph = parseJ(dst.delivPhotos).concat(parseJ(src.delivPhotos)); if (ph.length) d.delivPhotos = JSON.stringify(ph);
+      var o = parseO(src.delivItemDocs), od = parseO(dst.delivItemDocs); Object.keys(od).forEach(function (k) { o[k] = od[k]; }); if (Object.keys(o).length) d.delivItemDocs = JSON.stringify(o);
+      store.put('hospitals', dst._row, d);
+      store.del('hospitals', findHospital(from)._row);
+    }
+    return { moved: n, to: to };
+  };
   H.saveProfessor = function (b, me) {
     var p = b.professor || {}, hosp = clean(p.hospital), name = clean(p.name);
     if (!hosp || !name) throw err('병원과 교수 이름을 입력해주세요');
@@ -895,9 +930,9 @@ function makeCore(rawStore, env) {
   var PUBLIC = { login: 1 };
   var WRITE = { ackAlerts: 1, changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
     saveTodo: 1, deleteTodo: 1, takeTodo: 1, uploadTodoPhoto: 1, deleteTodoPhoto: 1, saveHospital: 1, uploadHospitalPhoto: 1, updateHospitalPhoto: 1,
-    deleteHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
+    deleteHospital: 1, mergeHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
-  var MASTER = { deleteHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
+  var MASTER = { deleteHospital: 1, mergeHospital: 1, deleteProfessor: 1, deletePatient: 1, listUsers: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
 
   function handle(b) {
@@ -2284,6 +2319,26 @@ function renderHosp() {
   const bar = h(`<div class="bar"><input placeholder="🔍 병원 · 진료과 · 교수 · 환자 이름 검색"><button class="btn-pri">＋ 병원 추가</button></div>`);
   const list = h('<div></div>');
   $('button', bar).onclick = () => editHosp({}, renderHosp);
+  /* 관리자: 비슷한 병원 이름 묶음 알려주기 → [정리하기]로 합치기 창 */
+  const simBox = h('<div></div>');
+  if (isMaster()) {
+    const ns = S.master.hospitals.map(x => x.name), used = new Set(), groups = [];
+    ns.forEach(a => {
+      if (used.has(a)) return; const ka = hospKey(a); if (!ka) return;
+      const g = ns.filter(b => b !== a && !used.has(b)).filter(b => { const kb = hospKey(b); return kb && (kb === ka || (Math.min(ka.length, kb.length) >= 2 && (ka.includes(kb) || kb.includes(ka)))); });
+      if (g.length) { g.unshift(a); g.forEach(x => used.add(x)); groups.push(g); }
+    });
+    if (groups.length) {
+      const c = h(`<div class="card simh"><div><b>💡 비슷한 병원 이름이 ${groups.length}묶음 있어요</b> <span class="muted">— 같은 병원이면 [정리하기]로 하나로 합치세요</span></div></div>`);
+      groups.forEach(g => {
+        const row = h('<div class="simr"><span></span><button type="button" class="btn-sm">🔀 정리하기</button></div>');
+        $('span', row).textContent = g.join('  ·  ');
+        $('button', row).onclick = () => mergeGroup(g);
+        c.append(row);
+      });
+      simBox.append(c);
+    }
+  }
   const draw = () => {
     const q = $('input', bar).value.trim(); list.innerHTML = '';
     const match = x => !q || x.name.includes(q) || S.master.professors.some(p => p.hospital === x.name && (p.name.includes(q) || (p.dept || '').includes(q))) || (S.master.patients || []).some(p => p.hospital === x.name && p.name.includes(q));
@@ -2327,9 +2382,9 @@ function renderHosp() {
     });
   };
   $('input', bar).oninput = draw;
-  main.append(bar, list); draw();
+  main.append(bar, simBox, list); draw();
 }
-function formModal(title, fields, obj, saveFn, delFn, after) {
+function formModal(title, fields, obj, saveFn, delFn, after, extra) {
   const body = h('<div></div>'), init = {};
   fields.forEach(([k, label, opt = {}]) => {
     body.append(h(`<label class="f">${label}</label>`));
@@ -2351,6 +2406,7 @@ function formModal(title, fields, obj, saveFn, delFn, after) {
     }
   });
   $('.btn-pri', foot).onclick = () => m.close();
+  if (extra) { const xb = h(`<button type="button" class="btn-sm">${extra.label}</button>`); xb.onclick = () => extra.fn(m); $('.st', foot).after(xb); }
   if (delFn) $('.btn-red', foot).onclick = async () => { if (!confirm('정말 삭제할까요?')) return; try { await delFn(); await loadMaster(); if (after) after(); m.close(true); toast('삭제되었습니다'); } catch (e) { toast(e.message); } };
 }
 function editHosp(x, after) {
@@ -2359,7 +2415,68 @@ function editHosp(x, after) {
     ['timetable', '진료시간표 주소 (링크)', { ph: 'https://… 병원 진료시간표 페이지' }],
     ['site', '병원 홈페이지 / 의료진 소개 주소', { ph: 'https://…' }],
     ['memo', '메모', { area: true, ph: '예) 외래 본관 3층, 주차 B2' }]
-  ], x, v => api('saveHospital', { hospital: { name: v.name, timetable: v.timetable, site: v.site, memo: v.memo } }), x.name && isMaster() ? () => api('deleteHospital', { name: x.name }) : null, after);
+  ], x, v => api('saveHospital', { hospital: { name: v.name, timetable: v.timetable, site: v.site, memo: v.memo } }), x.name && isMaster() ? () => api('deleteHospital', { name: x.name }) : null, after,
+    x.name && isMaster() ? { label: '🔀 합치기·이름 바꾸기', fn: m0 => mergeHosp(x.name, m0, after) } : null);
+}
+/* 비슷한 이름 묶음 정리: 남길 이름 하나를 고르면 나머지를 모두 그 병원으로 합침 */
+function mergeGroup(g) {
+  if ((S.master.ver || 0) < 12) { toast('서버 코드(Code.gs)를 새 버전으로 바꾼 뒤에 쓸 수 있어요'); return; }
+  const body = h(`<div><p style="margin:0 0 8px"><b>어느 이름으로 남길까요?</b><br><span class="muted">고른 이름 하나만 남고, 나머지 병원의 기록·교수·환자·납품 정보가 모두 그쪽으로 옮겨져요.</span></p><div class="mh-list"></div>
+    <p class="muted" style="font-size:13px">같은 병원이 아니면 그냥 닫으세요. ※ 되돌릴 수 없어요.</p></div>`);
+  const m = modal({ title: '🔀 병원 이름 정리', body });
+  g.forEach(k => {
+    const b = h('<button type="button" class="btn-sm mh-b"></button>'); b.textContent = '✔ ' + k;
+    b.onclick = async () => {
+      const rest = g.filter(x => x !== k);
+      if (!confirm(`'${k}' 로 남기고\n${rest.map(x => "'" + x + "'").join(', ')} 을(를) 합칠까요?\n되돌릴 수 없어요.`)) return;
+      let n = 0;
+      try { for (const x of rest) n += (await api('mergeHospital', { from: x, to: k })).moved; }
+      catch (e) { toast(e.message); }
+      S.cache = {}; invalidate(); await loadMaster(); m.close(true);
+      toast(`'${k}'로 합쳤어요 (기록 ${n}건 옮김)`); renderHosp();
+    };
+    $('.mh-list', body).append(b);
+  });
+}
+/* 비슷한 병원명 정리: 이 병원의 기록·교수·환자·납품 정보를 다른 병원으로 합치거나, 이름만 바꾸기 (관리자) */
+function hospKey(x) { return String(x || '').replace(/\s|\(.*?\)|대학교|대학|부속|병원|의원|의료원|센터|학교법인/g, ''); }
+function mergeHosp(name, m0, after) {
+  if ((S.master.ver || 0) < 12) { toast('서버 코드(Code.gs)를 새 버전으로 바꾼 뒤에 쓸 수 있어요'); return; }
+  const all = S.master.hospitals.map(x => x.name).filter(x => x !== name), k0 = hospKey(name);
+  const sim = all.filter(x => { const k = hospKey(x); return k && k0 && (k.includes(k0) || k0.includes(k)); });
+  const body = h(`<div>
+    <p style="margin:0 0 10px"><b class="mh-from"></b>의 <b>모든 기록 · 교수 · 환자 · 납품 정보</b>를 아래에서 고른 병원으로 옮기고, <b class="mh-from"></b>은 목록에서 없어져요.</p>
+    <div id="mhSim"></div>
+    <label class="f">병원 찾기</label><input id="mhQ" placeholder="병원 이름 일부 입력 (예: 성심)"><div id="mhList" class="mh-list"></div>
+    <label class="f">또는 이름만 바꾸기</label><div style="display:flex;gap:6px"><input id="mhNew" style="flex:1"><button type="button" class="btn-sm" id="mhRen">✏️ 바꾸기</button></div>
+    <p class="muted" style="font-size:13px;margin-top:10px">※ 되돌릴 수 없어요. 양쪽에 같은 교수·환자가 있으면 하나로 합쳐지고, 병원 메모는 이어 붙여요.</p></div>`);
+  body.querySelectorAll('.mh-from').forEach(e => e.textContent = `'${name}'`);
+  $('#mhNew', body).value = name;
+  const m = modal({ title: '🔀 병원 합치기 · 이름 바꾸기', body });
+  const go = async to => {
+    to = String(to || '').trim();
+    if (!to || to === name) return;
+    const exists = S.master.hospitals.some(x => x.name === to);
+    if (!confirm(exists ? `'${name}' → '${to}' 로 합칠까요?\n\n'${name}'의 기록·교수·환자·납품 정보가 모두 '${to}'로 옮겨지고,\n'${name}'은 목록에서 없어져요. 되돌릴 수 없어요.`
+                        : `병원 이름을 '${name}' → '${to}' 로 바꿀까요?\n(지난 기록의 병원 이름도 모두 바뀌어요)`)) return;
+    try {
+      const r = await api('mergeHospital', { from: name, to });
+      S.cache = {}; invalidate(); await loadMaster();
+      m.close(true); m0.close(true);
+      toast(exists ? `'${to}'로 합쳤어요 (기록 ${r.moved}건 옮김)` : `'${to}'로 이름을 바꿨어요`);
+      if (after) after();
+    } catch (e) { toast(e.message); }
+  };
+  const btn = x => { const b = h('<button type="button" class="btn-sm mh-b"></button>'); b.textContent = x; b.onclick = () => go(x); return b; };
+  if (sim.length) { $('#mhSim', body).append(h('<label class="f">💡 비슷한 이름</label>')); const w = h('<div class="mh-list"></div>'); sim.forEach(x => w.append(btn(x))); $('#mhSim', body).append(w); }
+  const draw = () => {
+    const q = hospKey($('#mhQ', body).value) || $('#mhQ', body).value.trim(), box = $('#mhList', body); box.innerHTML = '';
+    if (!q) return;
+    const hit = all.filter(x => x.includes(q) || hospKey(x).includes(q)).slice(0, 30);
+    if (!hit.length) box.append(h('<span class="muted">맞는 병원이 없어요</span>')); else hit.forEach(x => box.append(btn(x)));
+  };
+  $('#mhQ', body).oninput = draw;
+  $('#mhRen', body).onclick = () => go($('#mhNew', body).value);
 }
 function editProf(p, after) {
   formModal(p.id ? '교수 정보 수정' : '교수 추가', [
@@ -2781,7 +2898,8 @@ const GUIDE = [
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
     pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>
       <div class="gp-dept">흉부외과 · 교수 2명 <span class="gp-btn">📖 과 히스토리 ${nb(3)}</span></div><div class="gp-pl"><b>홍길동</b> 교수 <small>화·목 오전</small><span class="sp"></span><span class="gp-btn">소개</span><span class="gp-btn">수정 ${nb(2)}</span></div></div>`,
-    steps: ['<b>병원 정보 수정</b>: 진료시간표 주소, 홈페이지, 메모', '교수 <b>수정</b>: 교수 소개 페이지 주소, 진료 요일 메모', '📖 버튼으로 병원 · 과 · 교수별 <b>지금까지 기록</b>을 바로 봐요'] },
+    steps: ['<b>병원 정보 수정</b>: 진료시간표 주소, 홈페이지, 메모', '교수 <b>수정</b>: 교수 소개 페이지 주소, 진료 요일 메모', '📖 버튼으로 병원 · 과 · 교수별 <b>지금까지 기록</b>을 바로 봐요'],
+    tip: '<b>비슷한 병원 이름 정리 (관리자)</b>: "길병원"·"가천대길병원"처럼 비슷한 이름이 있으면 목록 맨 위에 <b>💡 비슷한 병원 이름</b> 칸이 떠요. <b>[🔀 정리하기]</b> → 남길 이름을 고르면 나머지 병원의 기록·교수·환자·납품 정보가 모두 그쪽으로 합쳐져요. 한 병원만 고칠 때는 <b>병원 정보 수정 → [🔀 합치기·이름 바꾸기]</b>에서 합칠 병원을 고르거나 이름만 바꿀 수 있어요. 되돌릴 수 없으니 확인하고 눌러 주세요' },
   { k: 'deliv', t: '📦 납품', h: '납품 — 병원별 납품 방법 정리',
     d: '병원마다 납품 장소, 서류, 방법을 적어 두세요. 납품 일정을 쓸 때 병원을 고르면 나오는 [📦 납품 정보 보기] 버튼으로 바로 열 수 있어요.',
     pic: () => `<div class="gp-pop"><div class="gp-ph">📦 서울대병원 납품 정보<span class="gp-x">×</span></div><div class="gp-l">📍 납품 장소 · 📝 메모 ${nb(1)}</div><div class="gp-in">본관 지하 1층 물류팀</div>
