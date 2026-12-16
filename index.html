@@ -197,6 +197,7 @@ span.tmchip{display:inline-block}
 .ua .ux{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--sub)}
 .ua .take{flex:none;padding:3px 9px;font-size:13px}
 .simh{background:#fffbea;border-color:#f3dc8a}.simr{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--line);margin-top:6px}.simr span{flex:1;min-width:0}
+.mh-b.on{background:#e8f0ff;border-color:#3b6fe0;color:#1f4fb8;font-weight:700}.simr select{min-width:0;max-width:60%;padding:4px 6px}
 .mh-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mh-b{font-size:14px}
 /* 1줄 = 날짜·대분류 …… [맡기], 2줄 = 병원/과/환자 (잘리지 않게) — PC·휴대폰 같음 */
 .ua{flex-wrap:wrap;row-gap:2px}.ua .m1{margin-right:auto}.ua .ux{order:5;flex-basis:100%;white-space:normal;font-size:13.5px;line-height:1.35}
@@ -2418,25 +2419,50 @@ function editHosp(x, after) {
   ], x, v => api('saveHospital', { hospital: { name: v.name, timetable: v.timetable, site: v.site, memo: v.memo } }), x.name && isMaster() ? () => api('deleteHospital', { name: x.name }) : null, after,
     x.name && isMaster() ? { label: '🔀 합치기·이름 바꾸기', fn: m0 => mergeHosp(x.name, m0, after) } : null);
 }
-/* 비슷한 이름 묶음 정리: 남길 이름 하나를 고르면 나머지를 모두 그 병원으로 합침 */
+/* 비슷한 이름 묶음 정리: ① 남길 이름(여러 개 가능)을 고르고 ② 나머지 이름마다 어느 병원으로 합칠지(또는 그대로 둘지) 정함 */
 function mergeGroup(g) {
   if ((S.master.ver || 0) < 12) { toast('서버 코드(Code.gs)를 새 버전으로 바꾼 뒤에 쓸 수 있어요'); return; }
-  const body = h(`<div><p style="margin:0 0 8px"><b>어느 이름으로 남길까요?</b><br><span class="muted">고른 이름 하나만 남고, 나머지 병원의 기록·교수·환자·납품 정보가 모두 그쪽으로 옮겨져요.</span></p><div class="mh-list"></div>
-    <p class="muted" style="font-size:13px">같은 병원이 아니면 그냥 닫으세요. ※ 되돌릴 수 없어요.</p></div>`);
+  const keep = new Set();
+  const body = h(`<div><div class="mg1"><p style="margin:0 0 8px"><b>① 남길 이름을 모두 고르세요</b> <span class="muted">(여러 개 가능 — 예: 성인·소아 따로)</span></p><div class="mh-list mgk"></div>
+    <div class="mf" style="padding:8px 0 0"><span class="st"></span><button type="button" class="btn-pri mgn" disabled>다음 →</button></div></div>
+    <div class="mg2" hidden><p style="margin:0 0 8px"><b>② 나머지 이름은 어디로 합칠까요?</b> <span class="muted">(그대로 두기도 돼요)</span></p><div class="mgr"></div>
+    <p class="muted" style="font-size:13px">※ 합치면 기록·교수·환자·납품 정보가 모두 옮겨지고 되돌릴 수 없어요.</p>
+    <div class="mf" style="padding:8px 0 0"><button type="button" class="btn-sm mgb">← 다시 고르기</button><span class="st"></span><button type="button" class="btn-pri mgo">🔀 정리하기</button></div></div></div>`);
   const m = modal({ title: '🔀 병원 이름 정리', body });
   g.forEach(k => {
-    const b = h('<button type="button" class="btn-sm mh-b"></button>'); b.textContent = '✔ ' + k;
-    b.onclick = async () => {
-      const rest = g.filter(x => x !== k);
-      if (!confirm(`'${k}' 로 남기고\n${rest.map(x => "'" + x + "'").join(', ')} 을(를) 합칠까요?\n되돌릴 수 없어요.`)) return;
-      let n = 0;
-      try { for (const x of rest) n += (await api('mergeHospital', { from: x, to: k })).moved; }
-      catch (e) { toast(e.message); }
-      S.cache = {}; invalidate(); await loadMaster(); m.close(true);
-      toast(`'${k}'로 합쳤어요 (기록 ${n}건 옮김)`); renderHosp();
-    };
-    $('.mh-list', body).append(b);
+    const b = h('<button type="button" class="btn-sm mh-b"></button>'); b.textContent = k;
+    b.onclick = () => { keep.has(k) ? keep.delete(k) : keep.add(k); b.classList.toggle('on', keep.has(k)); b.textContent = (keep.has(k) ? '✔ ' : '') + k; $('.mgn', body).disabled = !keep.size; };
+    $('.mgk', body).append(b);
   });
+  /* 어디로 갈지 기본값 추측: 남길 이름의 낱말(성인·소아 등)이 더 많이 겹치는 쪽 */
+  const guess = (x, ks) => {
+    const sc = k => k.split(/[\s,]+/).filter(w => w && x.includes(w)).reduce((a, w) => a + w.length, 0) + (hospKey(x) === hospKey(k) ? 100 : 0);
+    return ks.slice().sort((a, b) => sc(b) - sc(a))[0];
+  };
+  $('.mgn', body).onclick = () => {
+    const ks = g.filter(k => keep.has(k)), rest = g.filter(k => !keep.has(k)), box = $('.mgr', body); box.innerHTML = '';
+    if (!rest.length) { toast('합칠 이름이 없어요 (모두 남김)'); return; }
+    rest.forEach(x => {
+      const row = h('<div class="simr"><span></span><b>→</b><select></select></div>');
+      $('span', row).textContent = x; const sel = $('select', row); sel.dataset.from = x;
+      ks.forEach(k => sel.append(new Option(k, k)));
+      sel.append(new Option('(그대로 두기)', ''));
+      sel.value = guess(x, ks);
+      box.append(row);
+    });
+    $('.mg1', body).hidden = true; $('.mg2', body).hidden = false;
+  };
+  $('.mgb', body).onclick = () => { $('.mg1', body).hidden = false; $('.mg2', body).hidden = true; };
+  $('.mgo', body).onclick = async () => {
+    const plan = [...body.querySelectorAll('.mgr select')].map(x => [x.dataset.from, x.value]).filter(x => x[1]);
+    if (!plan.length) { m.close(true); return; }
+    if (!confirm('이렇게 합칠까요? 되돌릴 수 없어요.\n\n' + plan.map(([f, t]) => `'${f}' → '${t}'`).join('\n'))) return;
+    let n = 0;
+    try { for (const [f, t] of plan) n += (await api('mergeHospital', { from: f, to: t })).moved; }
+    catch (e) { toast(e.message); }
+    S.cache = {}; invalidate(); await loadMaster(); m.close(true);
+    toast(`정리했어요 (기록 ${n}건 옮김)`); renderHosp();
+  };
 }
 /* 비슷한 병원명 정리: 이 병원의 기록·교수·환자·납품 정보를 다른 병원으로 합치거나, 이름만 바꾸기 (관리자) */
 function hospKey(x) { return String(x || '').replace(/\s|\(.*?\)|대학교|대학|부속|병원|의원|의료원|센터|학교법인/g, ''); }
@@ -2899,7 +2925,7 @@ const GUIDE = [
     pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>
       <div class="gp-dept">흉부외과 · 교수 2명 <span class="gp-btn">📖 과 히스토리 ${nb(3)}</span></div><div class="gp-pl"><b>홍길동</b> 교수 <small>화·목 오전</small><span class="sp"></span><span class="gp-btn">소개</span><span class="gp-btn">수정 ${nb(2)}</span></div></div>`,
     steps: ['<b>병원 정보 수정</b>: 진료시간표 주소, 홈페이지, 메모', '교수 <b>수정</b>: 교수 소개 페이지 주소, 진료 요일 메모', '📖 버튼으로 병원 · 과 · 교수별 <b>지금까지 기록</b>을 바로 봐요'],
-    tip: '<b>비슷한 병원 이름 정리 (관리자)</b>: "길병원"·"가천대길병원"처럼 비슷한 이름이 있으면 목록 맨 위에 <b>💡 비슷한 병원 이름</b> 칸이 떠요. <b>[🔀 정리하기]</b> → 남길 이름을 고르면 나머지 병원의 기록·교수·환자·납품 정보가 모두 그쪽으로 합쳐져요. 한 병원만 고칠 때는 <b>병원 정보 수정 → [🔀 합치기·이름 바꾸기]</b>에서 합칠 병원을 고르거나 이름만 바꿀 수 있어요. 되돌릴 수 없으니 확인하고 눌러 주세요' },
+    tip: '<b>비슷한 병원 이름 정리 (관리자)</b>: "길병원"·"가천대길병원"처럼 비슷한 이름이 있으면 목록 맨 위에 <b>💡 비슷한 병원 이름</b> 칸이 떠요. <b>[🔀 정리하기]</b> → ① <b>남길 이름을 모두</b> 고르고(성인·소아처럼 여러 개 가능) ② 나머지 이름마다 <b>어느 병원으로 합칠지</b>(또는 그대로 두기) 고르면 기록·교수·환자·납품 정보가 옮겨져요. 한 병원만 고칠 때는 <b>병원 정보 수정 → [🔀 합치기·이름 바꾸기]</b>에서 합칠 병원을 고르거나 이름만 바꿀 수 있어요. 되돌릴 수 없으니 확인하고 눌러 주세요' },
   { k: 'deliv', t: '📦 납품', h: '납품 — 병원별 납품 방법 정리',
     d: '병원마다 납품 장소, 서류, 방법을 적어 두세요. 납품 일정을 쓸 때 병원을 고르면 나오는 [📦 납품 정보 보기] 버튼으로 바로 열 수 있어요.',
     pic: () => `<div class="gp-pop"><div class="gp-ph">📦 서울대병원 납품 정보<span class="gp-x">×</span></div><div class="gp-l">📍 납품 장소 · 📝 메모 ${nb(1)}</div><div class="gp-in">본관 지하 1층 물류팀</div>
