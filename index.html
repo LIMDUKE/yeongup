@@ -197,6 +197,7 @@ span.tmchip{display:inline-block}
 .ua .ux{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--sub)}
 .ua .take{flex:none;padding:3px 9px;font-size:13px}
 .simh{background:#fffbea;border-color:#f3dc8a}.simr{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--line);margin-top:6px}.simr span{flex:1;min-width:0}
+.newh{margin-top:6px;padding:8px 10px;border:1px dashed #e0a800;border-radius:10px;background:#fffbea;font-size:14px}.newh .addh{border-color:#e0a800}.newh .ok{color:#1a7f37;font-weight:700;align-self:center}
 .mh-b.on{background:#e8f0ff;border-color:#3b6fe0;color:#1f4fb8;font-weight:700}.simr select{min-width:0;max-width:60%;padding:4px 6px}
 .mh-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mh-b{font-size:14px}
 /* 1줄 = 날짜·대분류 …… [맡기], 2줄 = 병원/과/환자 (잘리지 않게) — PC·휴대폰 같음 */
@@ -1712,6 +1713,15 @@ function whoFields(cur, editable, changed, opts = {}) {
     <div id="wDeliv"></div>
   </div>`);
   const F = n => $(`[name=${n}]`, el), V = n => F(n).value.trim();
+  const newHospOk = new Set();  /* 이 창에서 '새 병원으로 등록'을 누른 이름 */
+  /* 새 병원 이름 확인: 닫거나 날짜를 옮길 때 아직 고르지 않았으면 한 번 물어봄 */
+  function askNewHosp() {
+    const hn = V('hospital').trim();
+    const sim = S.master.hospitals.map(x => x.name).filter(x => { const a = hospKey(x), b = hospKey(hn); return a && b && (a.includes(b) || b.includes(a)); });
+    if (!confirm(`'${hn}' 은(는) 목록에 없는 병원이에요.${sim.length ? '\n비슷한 병원: ' + sim.slice(0, 6).join(', ') : ''}\n\n[확인] 새 병원으로 등록하고 저장\n[취소] 돌아가서 병원 고르기`)) return false;
+    newHospOk.add(hn); return true;
+  }
+  function hospPending() { if (isEtc(cur.category) || isEv(cur.category)) return false; const hn = String(V('hospital') || '').trim(); return !!hn && !findHosp(hn) && !newHospOk.has(hn); }
   ['hospital', 'dept', 'professor', 'patient', 'title', 'place'].forEach(n => { F(n).value = cur[n] || ''; if (!editable) F(n).readOnly = true; });
   cur.depts = isEv(cur.category) ? listParts(cur.dept) : [];
   cur.attendees = listParts(cur.attendees); cur.spec = listParts(cur.spec);
@@ -1795,7 +1805,16 @@ function whoFields(cur, editable, changed, opts = {}) {
         if (!findPat(it.value, V('patient'))) F('patient').value = '';
         afterPick();
       }));
-      if (hn && !hs.length) pkH.append(h('<div class="muted" style="margin-top:4px">새 병원으로 자동 등록됩니다</div>'));
+      /* 목록에 없는 병원 이름: 비슷한 병원을 먼저 보여 주고, [＋ 새 병원으로 등록]을 눌러야 저장됨 (입력 중 글자가 병원으로 쌓이지 않게) */
+      if (hn) {
+        const sim = S.master.hospitals.map(x => x.name).filter(x => { const a = hospKey(x), b = hospKey(hn); return a && b && (a.includes(b) || b.includes(a)); }).filter(x => !hs.includes(x));
+        const nb = h(`<div class="newh"><div>🏥 <b></b> 은(는) <b>목록에 없는 병원</b>이에요.${hs.length || sim.length ? ' 위·아래에서 맞는 병원을 고르세요.' : ''}</div><div class="mh-list"></div></div>`);
+        $('b', nb).textContent = `'${hn}'`;
+        sim.forEach(x => { const b = h('<button type="button" class="btn-sm"></button>'); b.textContent = x; b.onclick = () => { F('hospital').value = x; afterPick(); }; $('.mh-list', nb).append(b); });
+        if (newHospOk.has(hn)) $('.mh-list', nb).append(h('<span class="ok">✓ 새 병원으로 등록해요</span>'));
+        else { const add = h('<button type="button" class="btn-sm addh"></button>'); add.textContent = `＋ '${hn}' 새 병원으로 등록`; add.onclick = () => { newHospOk.add(hn); changed(); drawPickers(); }; $('.mh-list', nb).append(add); }
+        pkH.append(nb);
+      }
     }
     if (cat === '납품' || isEv(cat)) return;
     /* 진료과: 이 병원 과를 앞에, 나머지 전체 과를 뒤에 */
@@ -1873,7 +1892,7 @@ function whoFields(cur, editable, changed, opts = {}) {
     if (opts.onCat) opts.onCat(cat);
   }
   drawAll();
-  return { el, sync, redraw: drawAll };
+  return { el, sync, redraw: drawAll, hospPending, askNewHosp };
 }
 
 /* ---------- 일정(기록) 팝업 ---------- */
@@ -1981,16 +2000,22 @@ function openRecord(rec, after) {
     who.sync();
     const sales = isSales(cur.category);
     return { id: cur.id, date: F('date').value, time: multiDay() ? '' : (cur.time || ''), endDate: isEv(cur.category) ? F('endDate').value : '', title: cur.title || '', place: cur.place || '',
-      category: cur.category, products: isEtc(cur.category) ? [] : cur.products.slice(), hospital: isEtc(cur.category) ? '' : cur.hospital, dept: isEv(cur.category) ? (cur.depts || []) : isEtc(cur.category) ? '' : cur.dept,
+      category: cur.category, products: isEtc(cur.category) ? [] : cur.products.slice(), hospital: isEtc(cur.category) ? '' : String(cur.hospital || '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim(), dept: isEv(cur.category) ? (cur.depts || []) : isEtc(cur.category) ? '' : cur.dept,
       attendees: isEv(cur.category) ? (cur.attendees || []).slice() : [], spec: cur.category === '샘플' ? (cur.spec || []).slice() : [],
       professor: isSales(cur.category) ? cur.professor : '', patient: cur.pats.map(p => p.name), rxType: cur.pats.map(p => p.rx || ''),
       plan: sales ? F('plan').value : '', content: sales ? F('content').value : F('memo').value, done: !!cur.done, author: cur.author || S.user.id };
   };
-  function changed() { if (!editable) return; dirty = true; setSt('입력 중…'); drawStatus(); clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 1200); }
+  function changed() {
+    if (!editable) return; dirty = true; clearTimeout(timer);
+    if (who.hospPending()) { setSt('🏥 병원을 목록에서 고르거나 [＋ 새 병원으로 등록]을 눌러야 저장돼요', 'bad'); drawStatus(); return; }
+    setSt('입력 중…'); drawStatus(); timer = setTimeout(() => save().catch(() => {}), 1200);
+  }
+
   async function save(force) {
     clearTimeout(timer);
     if (saving) await saving.catch(() => {});
     if (!editable || !dirty) return;
+    if (who.hospPending()) { if (!force) return; if (!who.askNewHosp()) throw new Error('병원을 골라주세요'); }
     const d = collect();
     if (!d.id && !force && !d.hospital.trim() && !d.professor.trim() && !d.patient.length && !d.plan.trim() && !d.content.trim() && !d.products.length && !d.title.trim() && !d.place.trim() && !(isEv(d.category) && d.dept.length) && !d.attendees.length && !d.spec.length) { dirty = false; setSt('입력을 시작하면 자동 저장됩니다'); return; }
     if (!d.date) { setSt('날짜를 선택해주세요', 'bad'); throw new Error('날짜 없음'); }
@@ -2072,6 +2097,7 @@ function openRecord(rec, after) {
   const m = modal({
     title: cur.id ? (editable ? '일정 보기 · 수정' : '일정 보기') : '새 일정', body, foot,
     onClose: () => {
+      if (dirty && who.hospPending() && !who.askNewHosp()) { who.redraw(); const hi = $('[name=hospital]', who.el); if (hi) hi.focus(); return false; }
       if (!(dirty || saving)) { finish(); return; }
       /* 기다리지 않고 바로 닫고, 저장은 뒤에서 마무리 */
       const snap = Object.assign({}, cur, collect());
@@ -2875,7 +2901,7 @@ const GUIDE = [
       <div class="gp-l">📝 계획 ${nb(5)}</div><div class="gp-in big">샘플 전달, 다음 미팅 잡기</div>
       <div class="gp-l">✅ 결과 ${nb(6)}</div><div class="gp-in big gray">다녀와서 적기</div>
       <div class="gp-foot"><small>✓ 자동 저장됨</small><span class="gp-pbtn">저장하고 닫기 <kbd>F2</kbd> ${nb(7)}</span></div></div>`,
-    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요. 사무실 <b>내근</b>처럼 병원과 상관없는 일은 <b>기타</b> → 메모 칸만 나와요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
+    steps: ['시간은 평소엔 숨어 있어요. 필요할 때만 <b>[🕘 시간 추가]</b>를 누르면 작은 창이 뜨고, <b>동그라미</b>를 눌러 오전 8시~오후 6시 중 고르면 바로 닫혀요. 고른 뒤엔 <b>[바꾸기]</b>·<b>[✕]</b>(지우기). 시간을 넣으면 그날 목록이 <b>방문 순서</b>대로 정렬돼요. (대분류 <b>일정</b>은 <b>하루짜리면 시간 선택 가능</b>, 종료일을 넣어 <b>여러 날</b>이 되면 날짜만)', '<b>대분류</b>를 먼저 고르세요. 고른 것에 따라 아래 칸이 바뀌어요. 사무실 <b>내근</b>처럼 병원과 상관없는 일은 <b>기타</b> → 메모 칸만 나와요', '<b>아이템</b>은 눌러서 선택 (여러 개 가능). 처음 쓰는 건 <b>＋ 새 아이템</b>', '<b>글자 몇 개만 입력</b>하면 맞는 병원만 버튼으로 나와요. 눌러서 선택. 목록에 없는 이름은 바로 저장되지 않고 <b>비슷한 병원</b>을 먼저 보여 줘요 — 정말 새 병원일 때만 <b>[＋ 새 병원으로 등록]</b>을 누르세요 (같은 병원이 여러 이름으로 쌓이지 않게)', '<b>계획</b>: 가기 전에 간단히', '<b>결과</b>: 다녀와서 자세히 → 적으면 <b>자동으로 "완료"</b>', '<b>저장하고 닫기</b> (또는 × · F2). 적는 동안 계속 자동 저장돼요'],
     extra: () => `<table class="gp-tbl"><tr><th></th><th>영업</th><th>납품</th><th>처방전</th><th>샘플</th><th>일정</th><th>기타</th></tr>
       <tr><td>날짜·시간</td><td colspan="4">날짜 + 시간(선택)</td><td>하루짜리: 날짜 + 시간(선택)<br>여러 날: 시작일 + 종료일 (시간 없음)</td><td>날짜 + 시간(선택)</td></tr>
       <tr><td>아이템</td><td>선택</td><td>선택</td><td>Wellspect 고정</td><td>선택 + 규격</td><td>선택</td><td>－</td></tr>
