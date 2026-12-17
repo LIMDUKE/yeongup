@@ -326,6 +326,7 @@ table.u td,table.u th{padding:10px;border-bottom:1px solid var(--line);text-alig
 .stk-sites{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .stk-site{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff;font-size:14px;cursor:default}.stk-site span{font-size:12px;color:var(--sub)}
 .stk-site.bad{background:#fff0f0;border-color:#f3c5c8;cursor:pointer}.stk-site.stale{background:#f6f7fa}
+.stk-site.link{cursor:pointer}.stk-site.link:hover{border-color:var(--pri,#2b6cb0);box-shadow:0 1px 4px rgba(0,0,0,.08)}.stk-site i{font-style:normal;font-size:11px;color:var(--pri,#2b6cb0);margin-top:2px}
 .stk-bar select{max-width:260px}
 .stk-h{margin:16px 0 8px;font-size:18px}
 .stk-ch{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}.stk-ch b{font-size:17px}.stk-ch .muted{font-size:13px}
@@ -2958,16 +2959,31 @@ function drawStock(d) {
   if (f.hosp && hosps.indexOf(f.hosp) < 0) f.hosp = '';
   const okH = x => !f.hosp || x.hospital === f.hosp;
 
-  /* ① 사이트별 조회 상태 */
+  /* ① 사이트별 조회 상태 — 카드를 누르면 그 간납사 사이트가 새 창으로 열림
+     주소를 바꾸거나 사이트를 더하려면 아래 SITE_LINKS 에서 [이름에 들어간 글자, 주소] 한 줄만 고치세요 */
+  const SITE_LINKS = [
+    ['에비슨', 'https://avison.mdvan.net'],
+    ['넥신', 'https://gpo.cauhs.or.kr'],
+    ['리노', 'http://wos.linomedical.com'],
+    ['이지메디컴', 'https://b2b.mdvan.net'],
+    ['에이치바이오', 'https://www.medicalscm.co.kr/index.ep'],
+    ['오페라', 'https://scm.osalutaris.com'],
+    ['스마트엠', 'https://www.smartmm.co.kr'],
+  ];
+  const siteUrl = name => (SITE_LINKS.find(x => String(name).includes(x[0])) || [])[1] || '';
   const st = h('<div class="stk-sites"></div>');
   if (!d.sites.length) st.append(h('<div class="muted">아직 NAS에서 받은 조회 기록이 없어요. NAS 자동 조회가 한 번 돌면 여기에 사이트가 나타나요.</div>'));
   d.sites.forEach(s => {
     const ok = s.ok === '성공', stale = ok && s.last.slice(0, 10) < d.today;
-    const b = h(`<div class="stk-site ${ok ? (stale ? 'stale' : 'ok') : 'bad'}"><b></b><span></span></div>`);
+    const url = siteUrl(s.site);
+    const b = h(`<div class="stk-site ${ok ? (stale ? 'stale' : 'ok') : 'bad'}${url ? ' link' : ''}"><b></b><span></span>${url ? '<i>사이트 열기 ↗</i>' : ''}</div>`);
     $('b', b).textContent = (ok ? (stale ? '⏸ ' : '✅ ') : '❌ ') + s.site;
     $('span', b).textContent = ok ? `${stTime(s.last)}${stale ? ' (오늘 조회 없음)' : ''}` : `실패 ${stTime(s.last)}${s.lastOk ? ` · 마지막 성공 ${stTime(s.lastOk)}` : ''}`;
     if (!ok && s.msg) b.title = s.msg;
-    b.onclick = () => { if (!ok) modal({ title: `❌ ${s.site} 조회 실패`, body: h(`<div><p>${esc(stTime(s.last))}</p><pre class="stk-err">${esc(s.msg || '사유 없음')}</pre><p class="muted">비밀번호가 바뀌었거나 사이트 점검일 수 있어요. 계속 실패하면 NAS의 log.txt를 Claude에게 보여주세요.</p></div>`) }); };
+    b.onclick = () => {
+      if (ok) { if (url) window.open(url, '_blank', 'noopener'); return; }
+      modal({ title: `❌ ${s.site} 조회 실패`, body: h(`<div><p>${esc(stTime(s.last))}</p><pre class="stk-err">${esc(s.msg || '사유 없음')}</pre><p class="muted">비밀번호가 바뀌었거나 사이트 점검일 수 있어요. 계속 실패하면 NAS의 log.txt를 Claude에게 보여주세요.</p>${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">👉 ${esc(s.site)} 사이트 열기</a></p>` : ''}</div>`) });
+    };
     st.append(b);
   });
 
@@ -3316,7 +3332,7 @@ const GUIDE = [
     pic: () => `<div class="gp-move"><span class="gp-tag" style="background:#eef4ff;color:#1f55c7">1 새 발주</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">2 안전재고 미만</span><span class="gp-tag" style="background:#fff8e1;color:#a76b00">4 요구량 있음</span><span class="gp-tag">7 최근 30일 사용</span> ${nb(1)}</div>
       <div class="gp-move"><span class="gp-tag ok">✅ 에비슨케어 12/17 08:02</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">❌ 리노메디칼</span> ${nb(2)}</div>
       <div class="gp-card plain"><b>용인세브란스병원</b> <span class="muted">에비슨케어 · CP창고</span> ${nb(3)}<div class="gp-hi" style="background:#fff8e1">11/13FR X 40CM · 현재고 <b>13</b> · 안전 9 · 적정 18 · 요구량 <b>5</b> 📈</div><div class="gp-hi" style="background:#fff0f0">12/14FR X 46CM · 현재고 <b style="color:#e0464e">6</b> · 안전 8 …</div></div>`,
-    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히', '사이트별 <b>마지막 조회 시각</b>. ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '<b>🚚 납품내역</b>: 병원별 월 납품 수량·1년 금액, 그 아래 최근 납품(LOT·유효기간·입고 상태). 병원별 · 줄을 누르면 자세히. 그다음 병원·창고별 <b>재고</b> 표(줄을 누르면 날짜별 그래프)와 <b>사용량</b>(월별 합계 + 최근 내역)'],
+    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히', '사이트별 <b>마지막 조회 시각</b>. 카드를 누르면 <b>그 간납사 사이트가 새 창으로</b> 열려요(아이디·비밀번호는 브라우저에 저장해 두면 자동으로 채워져요). ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '<b>🚚 납품내역</b>: 병원별 월 납품 수량·1년 금액, 그 아래 최근 납품(LOT·유효기간·입고 상태). 병원별 · 줄을 누르면 자세히. 그다음 병원·창고별 <b>재고</b> 표(줄을 누르면 날짜별 그래프)와 <b>사용량</b>(월별 합계 + 최근 내역)'],
     tip: '데이터는 NAS가 평일 아침에 보내요. 위의 [병원 전체]에서 병원을 고르면 그 병원만 보여요. 화면을 다시 받으려면 [🔄 새로고침].' },
   { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
     d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
