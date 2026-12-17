@@ -370,12 +370,13 @@ var TABLES = {
   stock: { sheet: '재고현황', cols: [['batch','조회시각'],['date','조회일'],['site','사이트'],['hospital','병원'],['item','품명'],['spec','규격'],['warehouse','창고'],['proper','적정재고'],['safety','안전재고'],['qty','현재고'],['need','요구량']] },
   usage: { sheet: '사용내역', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','일자'],['item','품명'],['spec','규격'],['qty','수량'],['memo','비고'],['first','처음확인']] },
   runs: { sheet: '조회기록', cols: [['at','시각'],['site','사이트'],['ok','결과'],['msg','메시지'],['count','건수']] },
-  orders: { sheet: '발주', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','발주일'],['due','납기일'],['type','발주타입'],['status','상태'],['item','품명'],['spec','규격'],['qty','발주수량'],['inQty','입고수량'],['done','완료'],['memo','비고'],['first','처음확인'],['updated','변경일시']] }
+  orders: { sheet: '발주', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','발주일'],['due','납기일'],['type','발주타입'],['status','상태'],['item','품명'],['spec','규격'],['qty','발주수량'],['inQty','입고수량'],['done','완료'],['memo','비고'],['first','처음확인'],['updated','변경일시']] },
+  deliv: { sheet: '납품내역', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','납품일'],['poDate','발주일'],['item','품명'],['spec','규격'],['qty','수량'],['amt','금액'],['lot','LOT'],['exp','유효기간'],['status','상태'],['memo','비고'],['first','처음확인'],['updated','변경일시']] }
 };
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 14; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 15; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -971,16 +972,17 @@ function makeCore(rawStore, env) {
     var key = env.nasKey ? env.nasKey() : '';
     if (!key || clean(b.key) !== key) throw err('NAS 연결 키가 맞지 않습니다');
     var at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(clean(b.at)) ? clean(b.at) : env.now(), day = at.slice(0, 10);
-    var sites = Array.isArray(b.sites) ? b.sites.slice(0, 50) : [], out = { stock: 0, usageNew: 0, usageUpd: 0, ordersNew: 0, ordersUpd: 0 };
-    var known = {}, knownO = {};
+    var sites = Array.isArray(b.sites) ? b.sites.slice(0, 50) : [], out = { stock: 0, usageNew: 0, usageUpd: 0, ordersNew: 0, ordersUpd: 0, delivNew: 0, delivUpd: 0 };
+    var known = {}, knownO = {}, knownD = {};
+    store.all('deliv').forEach(function (o) { knownD[o.key] = o; });
     store.all('usage').forEach(function (u) { known[u.key] = u; });
     store.all('orders').forEach(function (o) { knownO[o.key] = o; });
-    var runs = [], stock = [], usage = [], orders = [];
+    var runs = [], stock = [], usage = [], orders = [], deliv = [];
     sites.forEach(function (s) {
       var site = clean(s.site);
       if (!site) return;
-      var st = Array.isArray(s.stock) ? s.stock.slice(0, 2000) : [], us = Array.isArray(s.usage) ? s.usage.slice(0, 5000) : [], od = Array.isArray(s.orders) ? s.orders.slice(0, 3000) : [];
-      runs.push({ at: at, site: site, ok: s.ok ? '성공' : '실패', msg: clean(s.error).slice(0, 300), count: String(st.length + us.length + od.length) });
+      var st = Array.isArray(s.stock) ? s.stock.slice(0, 2000) : [], us = Array.isArray(s.usage) ? s.usage.slice(0, 5000) : [], od = Array.isArray(s.orders) ? s.orders.slice(0, 3000) : [], dv = Array.isArray(s.deliv) ? s.deliv.slice(0, 5000) : [];
+      runs.push({ at: at, site: site, ok: s.ok ? '성공' : '실패', msg: clean(s.error).slice(0, 300), count: String(st.length + us.length + od.length + dv.length) });
       if (!s.ok) return;
       st.forEach(function (r) {
         stock.push({ batch: at, date: day, site: site, hospital: clean(r.hospital), item: clean(r.item), spec: clean(r.spec), warehouse: clean(r.warehouse),
@@ -1013,10 +1015,22 @@ function makeCore(rawStore, env) {
           d.updated = at; store.put('orders', cur._row, d); out.ordersUpd++;
         }
       });
+      /* 납품내역: 키 중복 없이 쌓고, 상태·수량·LOT 등이 바뀌면 고침 */
+      dv.forEach(function (r) {
+        if (!clean(r.key)) return;
+        var k = site + '|' + clean(r.key), cur = knownD[k];
+        var d = { site: site, hospital: clean(r.hospital), date: clean(r.date), poDate: clean(r.poDate), item: clean(r.item), spec: clean(r.spec),
+          qty: num(r.qty), amt: num(r.amt), lot: clean(r.lot), exp: clean(r.exp), status: clean(r.status), memo: clean(r.memo).slice(0, 300) };
+        if (!cur) { d.key = k; d.first = at; d.updated = at; deliv.push(d); knownD[k] = d; out.delivNew++; }
+        else if (cur._row && ['date', 'qty', 'amt', 'lot', 'exp', 'status', 'hospital'].some(function (f) { return cur[f] !== d[f]; })) {
+          d.updated = at; store.put('deliv', cur._row, d); out.delivUpd++;
+        }
+      });
     });
     if (stock.length) store.addMany('stock', stock);
     if (usage.length) store.addMany('usage', usage);
     if (orders.length) store.addMany('orders', orders);
+    if (deliv.length) store.addMany('deliv', deliv);
     if (runs.length) store.addMany('runs', runs);
     out.stock = stock.length;
     return out;
@@ -1050,7 +1064,9 @@ function makeCore(rawStore, env) {
       trend: Object.keys(trend).map(function (k) { var t = trend[k]; t.points.sort(function (a, b) { return a[0] < b[0] ? -1 : 1; }); return t; }),
       usage: usage, today: env.now().slice(0, 10),
       orders: store.all('orders').filter(function (o) { return o.done !== 'Y' || o.date >= daysAgo(60); }).map(strip)
-        .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }) };
+        .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }),
+      deliv: store.all('deliv').filter(function (o) { return (o.date || o.poDate) >= daysAgo(366); }).map(strip)
+        .sort(function (a, b) { var x = a.date || a.poDate, y = b.date || b.poDate; return x < y ? 1 : x > y ? -1 : 0; }) };
   };
 
   var PUBLIC = { login: 1, pushStock: 1 };
@@ -2938,7 +2954,7 @@ async function renderStock() {
 function drawStock(d) {
   const main = $('#main'); if (!main) return; main.innerHTML = '';
   const f = S.stockF || (S.stockF = { hosp: '' });
-  const hosps = [...new Set(d.stock.map(r => r.hospital).concat(d.usage.map(u => u.hospital)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const hosps = [...new Set(d.stock.map(r => r.hospital).concat(d.usage.map(u => u.hospital), (d.orders || []).map(o => o.hospital), (d.deliv || []).map(o => o.hospital)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (f.hosp && hosps.indexOf(f.hosp) < 0) f.hosp = '';
   const okH = x => !f.hosp || x.hospital === f.hosp;
 
@@ -3007,6 +3023,47 @@ function drawStock(d) {
     main.append(c);
   }
 
+  /* ④-1 납품내역 — 병원별 월 합계 + 최근 내역 (LOT·유효기간) */
+  const dl = (d.deliv || []).filter(okH);
+  if (dl.length) {
+    main.append(h('<h3 class="stk-h">🚚 납품내역 (최근 1년)</h3>'));
+    const dd = o => o.date || o.poDate, won = v => { const n = stN(v); return n == null ? '' : n.toLocaleString('ko-KR'); };
+    const months = []; for (let i = 5; i >= 0; i--) { const x = new Date(d.today.slice(0, 7) + '-01T00:00:00'); x.setMonth(x.getMonth() - i); months.push(ymd(x).slice(0, 7)); }
+    const hs = [...new Set(dl.map(o => o.hospital))].sort((a, b) => a.localeCompare(b));
+    const c = h(`<div class="card stk-card"><div class="stk-ch"><b>월별 납품 수량</b><span class="muted">최근 6개월 · 금액은 1년 합계</span></div>
+      <div class="stk-tw"><table class="stk-t"><thead><tr><th>병원</th>${months.map(m => `<th>${+m.slice(5)}월</th>`).join('')}<th>1년 수량</th><th>1년 금액</th></tr></thead><tbody></tbody></table></div></div>`);
+    hs.forEach(hn => {
+      const l = dl.filter(o => o.hospital === hn), row = months.map(m => l.filter(o => dd(o).slice(0, 7) === m).reduce((a, o) => a + (stN(o.qty) || 0), 0));
+      const tr = h(`<tr><td class="l"></td>${row.map(v => `<td>${v || ''}</td>`).join('')}<td><b>${l.reduce((a, o) => a + (stN(o.qty) || 0), 0)}</b></td><td>${won(l.reduce((a, o) => a + (stN(o.amt) || 0), 0)) || ''}</td></tr>`);
+      $('.l', tr).textContent = hn; tr.title = [...new Set(l.map(o => o.site))].join(', '); $('tbody', c).append(tr);
+    });
+    const dPop = o => modal({ title: '🚚 납품 내용', body: h(`<div class="stk-od">${[['사이트', o.site], ['병원', o.hospital], ['납품일', o.date], ['발주일', o.poDate], ['품명', o.item], ['규격', o.spec], ['수량', o.qty], ['금액', won(o.amt)], ['LOT', o.lot], ['유효기간', o.exp], ['상태', o.status], ['비고', o.memo]].filter(x => x[1]).map(x => `<div><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div>`) });
+    const dt = list => {
+      if (innerWidth < 600) {
+        const w = h('<div class="stk-ol"></div>');
+        list.forEach(o => {
+          const it = h(`<div class="stk-oi"><div class="a"><b>${esc(stDate(dd(o)))}</b><span class="hn"></span><span class="du"></span></div><div class="b"></div><div class="c"><b>${esc(o.qty)}개</b> · <span></span></div></div>`);
+          $('.hn', it).textContent = o.hospital; $('.du', it).textContent = o.status; $('.b', it).textContent = `${o.item}${o.spec ? ' · ' + o.spec : ''}`;
+          $('.c span', it).textContent = [o.lot && 'LOT ' + o.lot, o.exp && '~' + o.exp, won(o.amt) && won(o.amt) + '원'].filter(Boolean).join(' · ');
+          it.onclick = () => dPop(o); w.append(it);
+        });
+        return w;
+      }
+      const w = h(`<div class="stk-tw"><table class="stk-t stk-o"><thead><tr><th>일자</th><th>병원</th><th>품명 · 규격</th><th>수량</th><th>금액</th><th>LOT</th><th>유효기간</th><th>상태</th></tr></thead><tbody></tbody></table></div>`);
+      list.forEach(o => {
+        const tr = h(`<tr><td>${esc(stDate(dd(o)))}</td><td class="l"></td><td class="l"></td><td>${esc(o.qty)}</td><td>${esc(won(o.amt))}</td><td></td><td>${esc(o.exp)}</td><td class="s"></td></tr>`);
+        const tds = tr.querySelectorAll('td');
+        tds[1].textContent = o.hospital; tds[2].textContent = `${o.item}${o.spec ? ' · ' + o.spec : ''}`; tds[5].textContent = o.lot; tds[7].textContent = o.status;
+        tr.title = `${o.site}${o.poDate ? ' · 발주 ' + o.poDate : ''}${o.memo ? ' · ' + o.memo : ''}`;
+        tr.onclick = () => dPop(o); $('tbody', w).append(tr);
+      });
+      return w;
+    };
+    c.append(h('<div class="stk-ch" style="margin-top:12px"><b>최근 납품</b></div>'), dt(dl.slice(0, 20)));
+    if (dl.length > 20) { const det = h(`<details class="stk-det"><summary>나머지 보기 (${dl.length - 20}줄)</summary></details>`); det.append(dt(dl.slice(20))); c.append(det); }
+    main.append(c);
+  }
+
   /* ④ 재고 — 사이트 · 병원 · 창고별 표 */
   const trendOf = r => (d.trend.find(t => t.site === r.site && t.hospital === r.hospital && t.warehouse === r.warehouse && t.spec === r.spec) || {}).points || [];
   const groups = {};
@@ -3053,7 +3110,7 @@ function drawStock(d) {
     });
     main.append(c);
   });
-  if (!gk.length && !us.length) main.append(h('<div class="empty">아직 받은 재고·사용량이 없어요.</div>'));
+  if (!gk.length && !us.length && !dl.length && !ords.length) main.append(h('<div class="empty">아직 받은 재고·사용량이 없어요.</div>'));
 }
 function stDaysAgo(day, n) { const x = new Date(day + 'T00:00:00'); x.setDate(x.getDate() - n); return ymd(x); }
 function openStockTrend(r, points) {
@@ -3259,7 +3316,7 @@ const GUIDE = [
     pic: () => `<div class="gp-move"><span class="gp-tag" style="background:#eef4ff;color:#1f55c7">1 새 발주</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">2 안전재고 미만</span><span class="gp-tag" style="background:#fff8e1;color:#a76b00">4 요구량 있음</span><span class="gp-tag">7 최근 30일 사용</span> ${nb(1)}</div>
       <div class="gp-move"><span class="gp-tag ok">✅ 에비슨케어 12/17 08:02</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">❌ 리노메디칼</span> ${nb(2)}</div>
       <div class="gp-card plain"><b>용인세브란스병원</b> <span class="muted">에비슨케어 · CP창고</span> ${nb(3)}<div class="gp-hi" style="background:#fff8e1">11/13FR X 40CM · 현재고 <b>13</b> · 안전 9 · 적정 18 · 요구량 <b>5</b> 📈</div><div class="gp-hi" style="background:#fff0f0">12/14FR X 46CM · 현재고 <b style="color:#e0464e">6</b> · 안전 8 …</div></div>`,
-    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히', '사이트별 <b>마지막 조회 시각</b>. ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '병원·창고별 표. 줄을 누르면 <b>날짜별 재고 그래프</b>가 열려요. 아래쪽에는 <b>사용량</b>(월별 합계 + 최근 내역)'],
+    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히', '사이트별 <b>마지막 조회 시각</b>. ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '<b>🚚 납품내역</b>: 병원별 월 납품 수량·1년 금액, 그 아래 최근 납품(LOT·유효기간·입고 상태). 병원별 · 줄을 누르면 자세히. 그다음 병원·창고별 <b>재고</b> 표(줄을 누르면 날짜별 그래프)와 <b>사용량</b>(월별 합계 + 최근 내역)'],
     tip: '데이터는 NAS가 평일 아침에 보내요. 위의 [병원 전체]에서 병원을 고르면 그 병원만 보여요. 화면을 다시 받으려면 [🔄 새로고침].' },
   { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
     d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
