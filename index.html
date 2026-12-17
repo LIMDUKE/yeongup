@@ -994,6 +994,15 @@ function makeCore(rawStore, env) {
         if (!cur) { d.key = k; d.first = at; usage.push(d); known[k] = d; out.usageNew++; }
         else if (cur._row && (cur.qty !== d.qty || cur.date !== d.date)) { store.put('usage', cur._row, { qty: d.qty, date: d.date }); out.usageUpd++; }
       });
+      /* 목록에 '처리 안 된 것만' 나오는 사이트: 오늘 목록에서 빠진 예전 발주는 처리 끝난 것으로 */
+      if (s.ordersSnapshot) {
+        var nowKeys = {};
+        od.forEach(function (r) { if (clean(r.key)) nowKeys[site + '|' + clean(r.key)] = 1; });
+        Object.keys(knownO).forEach(function (k) {
+          var o = knownO[k];
+          if (o.site === site && o.done !== 'Y' && !nowKeys[k] && o._row) { store.put('orders', o._row, { done: 'Y', status: '처리됨 (목록에서 빠짐)', updated: at }); o.done = 'Y'; out.ordersUpd++; }
+        });
+      }
       od.forEach(function (r) {
         if (!clean(r.key)) return;
         var k = site + '|' + clean(r.key), cur = knownO[k];
