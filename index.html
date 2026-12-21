@@ -371,13 +371,13 @@ var TABLES = {
   stock: { sheet: '재고현황', cols: [['batch','조회시각'],['date','조회일'],['site','사이트'],['hospital','병원'],['item','품명'],['spec','규격'],['warehouse','창고'],['proper','적정재고'],['safety','안전재고'],['qty','현재고'],['need','요구량']] },
   usage: { sheet: '사용내역', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','일자'],['item','품명'],['spec','규격'],['qty','수량'],['memo','비고'],['first','처음확인']] },
   runs: { sheet: '조회기록', cols: [['at','시각'],['site','사이트'],['ok','결과'],['msg','메시지'],['count','건수']] },
-  orders: { sheet: '발주', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','발주일'],['due','납기일'],['type','발주타입'],['status','상태'],['item','품명'],['spec','규격'],['qty','발주수량'],['inQty','입고수량'],['done','완료'],['memo','비고'],['first','처음확인'],['updated','변경일시']] },
+  orders: { sheet: '발주', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','발주일'],['due','납기일'],['type','발주타입'],['status','상태'],['item','품명'],['spec','규격'],['qty','발주수량'],['inQty','입고수량'],['done','완료'],['memo','비고'],['first','처음확인'],['updated','변경일시'],['miss','목록에서빠진날']] },
   deliv: { sheet: '납품내역', cols: [['key','키'],['site','사이트'],['hospital','병원'],['date','납품일'],['poDate','발주일'],['item','품명'],['spec','규격'],['qty','수량'],['amt','금액'],['lot','LOT'],['exp','유효기간'],['status','상태'],['memo','비고'],['first','처음확인'],['updated','변경일시']] }
 };
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 15; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 16; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -964,20 +964,34 @@ function makeCore(rawStore, env) {
 
   /* ---------- 간납사 재고현황 (NAS가 매일 아침 보내 줌) ---------- */
   function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? '' : String(n); }
+  /* 날짜 모양 통일: 2026.12.01 · 2026/12/01 · 20261201 → 2026-12-01 (모르는 모양은 그대로) */
+  function ymd(v) {
+    var s = clean(v), m = s.match(/^(\d{4})[.\/-]?(\d{1,2})[.\/-]?(\d{1,2})(?!\d)/);
+    if (!m) return s;
+    return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  }
+  function checkNasKey(b) {
+    var key = env.nasKey ? env.nasKey() : '';
+    if (!key || clean(b.key) !== key) throw err('NAS 연결 키가 맞지 않습니다');
+  }
   function daysAgo(n) {
     var d = new Date(env.now().slice(0, 10) + 'T00:00:00'); d.setDate(d.getDate() - n);
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
   /* NAS → 서버: 사이트별 조회 결과 받기 (로그인 대신 NAS 연결 키로 확인) */
   H.pushStock = function (b) {
-    var key = env.nasKey ? env.nasKey() : '';
-    if (!key || clean(b.key) !== key) throw err('NAS 연결 키가 맞지 않습니다');
-    var at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(clean(b.at)) ? clean(b.at) : env.now(), day = at.slice(0, 10);
+    checkNasKey(b);
+    /* 조회 시각: 모양이 틀리거나 내일 이후(시계 오류)면 서버 시각으로 */
+    var at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(clean(b.at)) ? clean(b.at) : env.now();
+    if (at.slice(0, 10) > daysAgo(-1)) at = env.now();
+    var day = at.slice(0, 10);
     var sites = Array.isArray(b.sites) ? b.sites.slice(0, 50) : [], out = { stock: 0, usageNew: 0, usageUpd: 0, ordersNew: 0, ordersUpd: 0, delivNew: 0, delivUpd: 0 };
     var known = {}, knownO = {}, knownD = {};
     store.all('deliv').forEach(function (o) { knownD[o.key] = o; });
     store.all('usage').forEach(function (u) { known[u.key] = u; });
     store.all('orders').forEach(function (o) { knownO[o.key] = o; });
+    var savedBatch = {};
+    store.all('stock').forEach(function (r) { savedBatch[r.site + '|' + r.batch] = 1; });
     var runs = [], stock = [], usage = [], orders = [], deliv = [];
     sites.forEach(function (s) {
       var site = clean(s.site);
@@ -985,6 +999,7 @@ function makeCore(rawStore, env) {
       var st = Array.isArray(s.stock) ? s.stock.slice(0, 2000) : [], us = Array.isArray(s.usage) ? s.usage.slice(0, 5000) : [], od = Array.isArray(s.orders) ? s.orders.slice(0, 3000) : [], dv = Array.isArray(s.deliv) ? s.deliv.slice(0, 5000) : [];
       runs.push({ at: at, site: site, ok: s.ok ? '성공' : '실패', msg: clean(s.error).slice(0, 300), count: String(st.length + us.length + od.length + dv.length) });
       if (!s.ok) return;
+      if (savedBatch[site + '|' + at]) st = [];  // 같은 내용을 다시 보낸 경우 (NAS 재전송)
       st.forEach(function (r) {
         stock.push({ batch: at, date: day, site: site, hospital: clean(r.hospital), item: clean(r.item), spec: clean(r.spec), warehouse: clean(r.warehouse),
           proper: num(r.proper), safety: num(r.safety), qty: num(r.qty), need: num(r.need) });
@@ -992,27 +1007,31 @@ function makeCore(rawStore, env) {
       us.forEach(function (r) {
         var k = site + '|' + clean(r.key);
         if (!clean(r.key)) return;
-        var d = { site: site, hospital: clean(r.hospital), date: clean(r.date), item: clean(r.item), spec: clean(r.spec), qty: num(r.qty), memo: clean(r.memo) };
+        var d = { site: site, hospital: clean(r.hospital), date: ymd(r.date), item: clean(r.item), spec: clean(r.spec), qty: num(r.qty), memo: clean(r.memo) };
         var cur = known[k];
         if (!cur) { d.key = k; d.first = at; usage.push(d); known[k] = d; out.usageNew++; }
         else if (cur._row && (cur.qty !== d.qty || cur.date !== d.date)) { store.put('usage', cur._row, { qty: d.qty, date: d.date }); out.usageUpd++; }
       });
-      /* 목록에 '처리 안 된 것만' 나오는 사이트: 오늘 목록에서 빠진 예전 발주는 처리 끝난 것으로 */
+      /* 목록에 '처리 안 된 것만' 나오는 사이트: 목록에서 빠진 발주는 처리 끝난 것으로.
+         단, 조회가 덜 된 날 실수로 닫히지 않게 '서로 다른 날 2번 연속' 빠져야 닫음.
+         (첫날은 빠진날만 적어 두고, 다시 목록에 나오면 빠진날을 지움) */
       if (s.ordersSnapshot) {
         var nowKeys = {};
         od.forEach(function (r) { if (clean(r.key)) nowKeys[site + '|' + clean(r.key)] = 1; });
         Object.keys(knownO).forEach(function (k) {
           var o = knownO[k];
-          if (o.site === site && o.done !== 'Y' && !nowKeys[k] && o._row) { store.put('orders', o._row, { done: 'Y', status: '처리됨 (목록에서 빠짐)', updated: at }); o.done = 'Y'; out.ordersUpd++; }
+          if (o.site !== site || o.done === 'Y' || nowKeys[k] || !o._row) return;
+          if (!o.miss) { store.put('orders', o._row, { miss: day }); o.miss = day; }
+          else if (o.miss < day) { store.put('orders', o._row, { done: 'Y', status: '처리됨 (목록에서 빠짐)', updated: at }); o.done = 'Y'; out.ordersUpd++; }
         });
       }
       od.forEach(function (r) {
         if (!clean(r.key)) return;
         var k = site + '|' + clean(r.key), cur = knownO[k];
-        var d = { site: site, hospital: clean(r.hospital), date: clean(r.date), due: clean(r.due), type: clean(r.type), status: clean(r.status), item: clean(r.item), spec: clean(r.spec),
-          qty: num(r.qty), inQty: num(r.inQty), done: r.done === 'Y' || r.done === true ? 'Y' : '', memo: clean(r.memo).slice(0, 300) };
+        var d = { site: site, hospital: clean(r.hospital), date: ymd(r.date), due: ymd(r.due), type: clean(r.type), status: clean(r.status), item: clean(r.item), spec: clean(r.spec),
+          qty: num(r.qty), inQty: num(r.inQty), done: r.done === 'Y' || r.done === true ? 'Y' : '', memo: clean(r.memo).slice(0, 300), miss: '' };
         if (!cur) { d.key = k; d.first = at; d.updated = at; orders.push(d); knownO[k] = d; out.ordersNew++; }
-        else if (cur._row && (cur.status !== d.status || cur.inQty !== d.inQty || cur.done !== d.done || cur.due !== d.due || cur.qty !== d.qty)) {
+        else if (cur._row && (cur.status !== d.status || cur.inQty !== d.inQty || cur.done !== d.done || cur.due !== d.due || cur.qty !== d.qty || cur.miss)) {
           d.updated = at; store.put('orders', cur._row, d); out.ordersUpd++;
         }
       });
@@ -1020,8 +1039,8 @@ function makeCore(rawStore, env) {
       dv.forEach(function (r) {
         if (!clean(r.key)) return;
         var k = site + '|' + clean(r.key), cur = knownD[k];
-        var d = { site: site, hospital: clean(r.hospital), date: clean(r.date), poDate: clean(r.poDate), item: clean(r.item), spec: clean(r.spec),
-          qty: num(r.qty), amt: num(r.amt), lot: clean(r.lot), exp: clean(r.exp), status: clean(r.status), memo: clean(r.memo).slice(0, 300) };
+        var d = { site: site, hospital: clean(r.hospital), date: ymd(r.date), poDate: ymd(r.poDate), item: clean(r.item), spec: clean(r.spec),
+          qty: num(r.qty), amt: num(r.amt), lot: clean(r.lot), exp: ymd(r.exp), status: clean(r.status), memo: clean(r.memo).slice(0, 300) };
         if (!cur) { d.key = k; d.first = at; d.updated = at; deliv.push(d); knownD[k] = d; out.delivNew++; }
         else if (cur._row && ['date', 'qty', 'amt', 'lot', 'exp', 'status', 'hospital'].some(function (f) { return cur[f] !== d[f]; })) {
           d.updated = at; store.put('deliv', cur._row, d); out.delivUpd++;
@@ -1085,6 +1104,7 @@ function makeCore(rawStore, env) {
       if (!a || !Object.prototype.hasOwnProperty.call(H, a)) throw err('알 수 없는 요청입니다');
       var me = PUBLIC[a] ? null : readToken(b.token);
       if (MASTER[a] && me.role !== 'master') throw err('관리자만 할 수 있습니다');
+      if (a === 'pushStock') checkNasKey(b);  // 틀린 키는 잠금을 기다리지 않고 바로 거절
       var data = WRITE[a] ? env.lock(function () { return H[a](b, me); }) : H[a](b, me);
       return { ok: true, data: data };
     } catch (e) {
@@ -2918,7 +2938,9 @@ function runHist() { const box = $('#hres'); if (box) fillHist(box, S.histQ || {
 
 /* ---------- 📊 재고 (간납사 재고현황 — NAS가 매일 아침 조회해서 보내 줌) ---------- */
 const stN = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
-const stDate = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : '';
+const stDate = s => !s ? '' : /^\d{4}-\d{2}-\d{2}/.test(s) ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : String(s);  // 날짜 모양이 아니면 그대로
+/* ⏸ 표시: 마지막 조회가 3일 넘게 지났을 때만 (NAS는 평일에만 돌아서 주말·월요일 아침엔 정상) */
+const stStale = (last, today) => !!last && (new Date(today + 'T00:00:00') - new Date(String(last).slice(0, 10) + 'T00:00:00')) / 864e5 > 3;
 const stTime = s => s ? `${stDate(s)} ${s.slice(11, 16)}` : '';
 const stWh = w => w === 'LOCA5' ? 'CP창고' : w;
 /* 상태: 안전재고 미만 > 요구량 있음 > 정상 */
@@ -2950,7 +2972,10 @@ async function renderStock() {
     const d = await api('stockDash');
     S.stockDash = d;
     if (S.tab === 'stock' && !document.querySelector('.ov')) drawStock(d);
-  } catch (e) { if (!S.stockDash) { main.innerHTML = ''; main.append(h(`<div class="empty">불러오지 못했어요: ${esc(e.message)}</div>`)); } }
+  } catch (e) {
+    if (!S.stockDash) { main.innerHTML = ''; main.append(h(`<div class="empty">불러오지 못했어요: ${esc(e.message)}</div>`)); }
+    else toast('새로 불러오지 못했어요 (지금 화면은 예전 내용): ' + e.message);
+  }
 }
 function drawStock(d) {
   const main = $('#main'); if (!main) return; main.innerHTML = '';
@@ -2974,11 +2999,11 @@ function drawStock(d) {
   const st = h('<div class="stk-sites"></div>');
   if (!d.sites.length) st.append(h('<div class="muted">아직 NAS에서 받은 조회 기록이 없어요. NAS 자동 조회가 한 번 돌면 여기에 사이트가 나타나요.</div>'));
   d.sites.forEach(s => {
-    const ok = s.ok === '성공', stale = ok && s.last.slice(0, 10) < d.today;
+    const ok = s.ok === '성공', stale = ok && stStale(s.last, d.today);
     const url = siteUrl(s.site);
     const b = h(`<div class="stk-site ${ok ? (stale ? 'stale' : 'ok') : 'bad'}${url ? ' link' : ''}"><b></b><span></span>${url ? '<i>사이트 열기 ↗</i>' : ''}</div>`);
     $('b', b).textContent = (ok ? (stale ? '⏸ ' : '✅ ') : '❌ ') + s.site;
-    $('span', b).textContent = ok ? `${stTime(s.last)}${stale ? ' (오늘 조회 없음)' : ''}` : `실패 ${stTime(s.last)}${s.lastOk ? ` · 마지막 성공 ${stTime(s.lastOk)}` : ''}`;
+    $('span', b).textContent = ok ? `${stTime(s.last)}${stale ? ' (며칠째 조회 없음)' : ''}` : `실패 ${stTime(s.last)}${s.lastOk ? ` · 마지막 성공 ${stTime(s.lastOk)}` : ''}`;
     if (!ok && s.msg) b.title = s.msg;
     b.onclick = () => {
       if (ok) { if (url) window.open(url, '_blank', 'noopener'); return; }
@@ -2998,7 +3023,7 @@ function drawStock(d) {
   const low = stock.filter(r => stLevel(r) === 'low'), need = stock.filter(r => stLevel(r) === 'need');
   const u30 = d.usage.filter(okH).filter(u => u.date >= stDaysAgo(d.today, 30));
   const ords = (d.orders || []).filter(okH), opens = ords.filter(o => o.done !== 'Y'), fresh = o => o.done !== 'Y' && (o.first || '').slice(0, 10) >= stDaysAgo(d.today, 3);
-  const nNew = new Set(ords.filter(fresh).map(o => o.site + o.hospital + o.date)).size;
+  const nNew = new Set(ords.filter(fresh).map(o => [o.site, o.hospital, o.date].join('|'))).size;
   const sum = h(`<div class="stk-sum${d.orders ? ' four' : ''}">
     ${d.orders ? `<div class="stk-k ${nNew ? 'blu' : ''}"><b>${nNew}</b><span>새 발주 (3일)</span></div>` : ''}
     <div class="stk-k ${low.length ? 'red' : ''}"><b>${low.length}</b><span>안전재고 미만</span></div>
@@ -3044,9 +3069,10 @@ function drawStock(d) {
   if (dl.length) {
     main.append(h('<h3 class="stk-h">🚚 납품내역 (최근 1년)</h3>'));
     const dd = o => o.date || o.poDate, won = v => { const n = stN(v); return n == null ? '' : n.toLocaleString('ko-KR'); };
-    const months = []; for (let i = 5; i >= 0; i--) { const x = new Date(d.today.slice(0, 7) + '-01T00:00:00'); x.setMonth(x.getMonth() - i); months.push(ymd(x).slice(0, 7)); }
+    /* 휴대폰은 3개월, PC는 6개월 */
+    const months = []; for (let i = innerWidth < 600 ? 2 : 5; i >= 0; i--) { const x = new Date(d.today.slice(0, 7) + '-01T00:00:00'); x.setMonth(x.getMonth() - i); months.push(ymd(x).slice(0, 7)); }
     const hs = [...new Set(dl.map(o => o.hospital))].sort((a, b) => a.localeCompare(b));
-    const c = h(`<div class="card stk-card"><div class="stk-ch"><b>월별 납품 수량</b><span class="muted">최근 6개월 · 금액은 1년 합계</span></div>
+    const c = h(`<div class="card stk-card"><div class="stk-ch"><b>월별 납품 수량</b><span class="muted">최근 ${months.length}개월 · 금액은 1년 합계</span></div>
       <div class="stk-tw"><table class="stk-t"><thead><tr><th>병원</th>${months.map(m => `<th>${+m.slice(5)}월</th>`).join('')}<th>1년 수량</th><th>1년 금액</th></tr></thead><tbody></tbody></table></div></div>`);
     hs.forEach(hn => {
       const l = dl.filter(o => o.hospital === hn), row = months.map(m => l.filter(o => dd(o).slice(0, 7) === m).reduce((a, o) => a + (stN(o.qty) || 0), 0));
@@ -3332,7 +3358,7 @@ const GUIDE = [
     pic: () => `<div class="gp-move"><span class="gp-tag" style="background:#eef4ff;color:#1f55c7">1 새 발주</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">2 안전재고 미만</span><span class="gp-tag" style="background:#fff8e1;color:#a76b00">4 요구량 있음</span><span class="gp-tag">7 최근 30일 사용</span> ${nb(1)}</div>
       <div class="gp-move"><span class="gp-tag ok">✅ 에비슨케어 12/17 08:02</span><span class="gp-tag" style="background:#fff0f0;color:#e0464e">❌ 리노메디칼</span> ${nb(2)}</div>
       <div class="gp-card plain"><b>용인세브란스병원</b> <span class="muted">에비슨케어 · CP창고</span> ${nb(3)}<div class="gp-hi" style="background:#fff8e1">11/13FR X 40CM · 현재고 <b>13</b> · 안전 9 · 적정 18 · 요구량 <b>5</b> 📈</div><div class="gp-hi" style="background:#fff0f0">12/14FR X 46CM · 현재고 <b style="color:#e0464e">6</b> · 안전 8 …</div></div>`,
-    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히', '사이트별 <b>마지막 조회 시각</b>. 카드를 누르면 <b>그 간납사 사이트가 새 창으로</b> 열려요(아이디·비밀번호는 브라우저에 저장해 두면 자동으로 채워져요). ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '<b>🚚 납품내역</b>: 병원별 월 납품 수량·1년 금액, 그 아래 최근 납품(LOT·유효기간·입고 상태). 병원별 · 줄을 누르면 자세히. 그다음 병원·창고별 <b>재고</b> 표(줄을 누르면 날짜별 그래프)와 <b>사용량</b>(월별 합계 + 최근 내역)'],
+    steps: ['맨 위 숫자: <b>파랑 = 새 발주</b>(최근 3일 안에 처음 들어온 발주), <b>빨강 = 안전재고 미만</b>, <b>노랑 = 요구량 있음</b>(현재고가 적정재고보다 적음), 그리고 최근 30일 사용 개수. 그 아래 <b>🆕 발주</b> 표는 입고가 안 끝난 발주가 먼저 나오고, 새 건은 <b>NEW</b> 표시. 줄을 누르면 자세히. 처리 안 된 것만 보여 주는 사이트(이지메디컴·에이치바이오·오페라)는 목록에서 <b>이틀 연속</b> 빠지면 "처리됨"으로 바뀌어요', '사이트별 <b>마지막 조회 시각</b>(3일 넘게 조회가 없으면 ⏸). 카드를 누르면 <b>그 간납사 사이트가 새 창으로</b> 열려요(아이디·비밀번호는 브라우저에 저장해 두면 자동으로 채워져요). ❌ 이면 조회 실패(비밀번호 변경·사이트 점검 등) — 누르면 이유가 보여요', '<b>🚚 납품내역</b>: 병원별 월 납품 수량·1년 금액, 그 아래 최근 납품(LOT·유효기간·입고 상태). 병원별 · 줄을 누르면 자세히. 그다음 병원·창고별 <b>재고</b> 표(줄을 누르면 날짜별 그래프)와 <b>사용량</b>(월별 합계 + 최근 내역)'],
     tip: '데이터는 NAS가 평일 아침에 보내요. 위의 [병원 전체]에서 병원을 고르면 그 병원만 보여요. 화면을 다시 받으려면 [🔄 새로고침].' },
   { k: 'hist', t: '📖 히스토리', h: '히스토리 — 지금까지 기록 한 번에',
     d: '병원 → 진료과를 고르고 조회하면 교수별로 지금까지 기록이 과거부터 최근 순으로 나와요.',
