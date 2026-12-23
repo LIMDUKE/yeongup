@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#6b7487">
+<title>미정 일정 넣기</title>
+<!-- 사무실용: 담당 미정 일정만 빠르게 넣는 한 장짜리 화면. 서버는 영업일지(index.html)와 같은 주소·같은 계정을 씀 -->
+<style>
+:root{--pri:#2f6fed;--pri-d:#1f55c7;--bg:#f4f6fa;--line:#e2e6ee;--txt:#1d2433;--sub:#6b7487;--red:#e0464e;--ok:#1f9d55;--grey:#9aa3b2}
+*{box-sizing:border-box}
+html{touch-action:manipulation}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;font-size:17px;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;min-height:44px}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.6;cursor:default}
+.btn-pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
+.btn-pri:hover{background:var(--pri-d)}
+.btn-sm{min-height:36px;padding:5px 11px;font-size:15px}
+input,textarea{width:100%;border:1.5px solid #cfd5e1;border-radius:10px;padding:11px 12px;background:#fff;min-height:48px}
+input:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px #2f6fed22}
+textarea{min-height:110px;resize:vertical;line-height:1.5}
+label.f{display:block;font-weight:700;margin:18px 0 6px;font-size:16px}
+.req{color:var(--red);font-weight:400;font-size:14px}
+.opt{color:var(--sub);font-weight:400;font-size:14px}
+.muted{color:var(--sub);font-size:14px}
+.wrap{max-width:560px;margin:0 auto;padding:12px 14px 40px}
+header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header .in{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 14px}
+header h1{font-size:19px;margin:0;flex:1}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px 16px 18px;margin-top:12px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;font-weight:700;min-height:50px}
+.seg button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pick button{min-height:38px;padding:5px 12px;font-size:15px;border-radius:20px}
+.pick button.on{background:#eef2fb;border-color:var(--pri);color:var(--pri-d);font-weight:700}
+.newh{margin-top:8px;padding:10px 12px;border:1px dashed #f0b44c;background:#fff9ec;border-radius:10px;font-size:15px}
+.newh .mh-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ok{color:var(--ok);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#eef2fb;color:var(--pri-d);border-radius:20px;padding:5px 6px 5px 12px;font-weight:700;font-size:15px}
+.chip button{min-height:26px;padding:0 8px;border:none;background:transparent;color:var(--sub)}
+.row{display:flex;gap:8px}
+.row input{flex:1}
+.err{color:var(--red);font-size:15px;margin-top:6px;min-height:1px}
+.save{width:100%;margin-top:22px;font-size:19px;min-height:54px}
+.badge{display:inline-block;background:var(--grey);color:#fff;border-radius:6px;padding:1px 7px;font-size:13px;font-weight:700;margin-right:6px}
+.done li{margin:6px 0;font-size:15px}
+.login{max-width:380px;margin:9vh auto;padding:30px 24px;background:#fff;border-radius:18px;box-shadow:0 6px 30px #0001}
+.login h1{margin:0 0 6px;font-size:26px;text-align:center}
+.login p{text-align:center;margin:0 0 14px}
+.login button{width:100%;margin-top:20px;font-size:19px;min-height:54px}
+.editbar{margin-top:12px;padding:8px 12px;background:#fff4d6;border-radius:10px;display:flex;align-items:center;gap:8px}
+.editbar button{margin-left:auto}
+.it{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:15px;color:var(--txt)}
+.it:first-child{border-top:none}
+.it .tx{flex:1;min-width:0}
+.it .sub{color:var(--sub);font-size:14px;margin-top:2px;word-break:break-all}
+.it.off{opacity:.6}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:13px;font-weight:700;background:#eef2fb;color:var(--pri-d);margin-left:4px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2433;color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;z-index:20;max-width:90vw}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+/* 영업일지 서버 주소 (index.html 의 API_URL 과 같아야 함) */
+const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPrFpGSnE-lHvHss7OqCggV9pV2yM4lOnQlVd_794XHm4bu/exec';
+const NOBODY = '미정';
+const RX_DEPT = '비뇨의학과';               /* 영업일지와 같게: 처방전 진료과 기본값 */
+const TK = 'yj_office_token', LAST = 'yj_office_last';  /* 영업일지 화면의 로그인과 따로 저장 */
+
+const app = document.getElementById('app');
+const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+const $ = (s, el = document) => el.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const md = s => { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+/* 병원 이름 비교용: 띄어쓰기·괄호·'병원·대학교' 같은 흔한 말을 빼고 비교 (영업일지와 같은 규칙) */
+const hospKey = x => String(x || '').replace(/\s|\(.*?\)|대학교|대학|부속|병원|의원|의료원|센터|학교법인/g, '');
+
+const S = { token: null, user: null, master: { hospitals: [], patients: [] } };
+try { S.token = localStorage.getItem(TK); } catch (e) {}
+
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = h('<div class="toast"></div>'); t.textContent = msg; document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+async function api(action, data = {}) {
+  const body = Object.assign({ action, token: S.token }, data);
+  let r, res;
+  try { r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error('인터넷 연결을 확인해주세요'); }
+  try { res = await r.json(); } catch (e) { throw new Error('서버 응답 오류 (잠시 후 다시 시도)'); }
+  if (!res.ok) {
+    if (res.code === 'AUTH' && action !== 'login') { logout(); toast(res.error || '다시 로그인해주세요'); }
+    throw new Error(res.error || '오류가 발생했습니다');
+  }
+  return res.data;
+}
+function setMaster(m) { if (m) S.master = Object.assign({ hospitals: [], patients: [] }, m); }
+
+/* ---------- 로그인 ---------- */
+function renderLogin() {
+  app.innerHTML = '';
+  const box = h(`<form class="login"><h1>🩶 미정 일정 넣기</h1><p class="muted">영업일지 계정으로 로그인하세요<br>(보통 <b>사무실</b> 계정)</p>
+    <label class="f">이름</label><input id="lid" autocomplete="username" required>
+    <label class="f">비밀번호</label><input id="lpw" type="password" autocomplete="current-password" required>
+    <button class="btn-pri" type="submit">로그인</button><p class="err" id="lmsg"></p></form>`);
+  let last = ''; try { last = localStorage.getItem(LAST) || ''; } catch (e) {}
+  $('#lid', box).value = last || '사무실';
+  box.onsubmit = async ev => {
+    ev.preventDefault();
+    const btn = $('button', box); btn.disabled = true; btn.textContent = '확인 중…';
+    try {
+      const today = ymd(new Date());
+      const d = await api('login', { id: $('#lid', box).value.trim(), pw: $('#lpw', box).value, from: today, to: today });
+      S.token = d.token; S.user = d.user; setMaster(d.master);
+      try { localStorage.setItem(TK, d.token); localStorage.setItem(LAST, d.user.id); } catch (e) {}
+      renderForm();
+    } catch (e) { $('#lmsg', box).textContent = e.message; btn.disabled = false; btn.textContent = '로그인'; }
+  };
+  app.append(box);
+  $('#lpw', box).focus();
+}
+function logout() {
+  S.token = null; S.user = null;
+  try { localStorage.removeItem(TK); } catch (e) {}
+  renderLogin();
+}
+
+/* ---------- 입력 화면 ---------- */
+function renderForm() {
+  app.innerHTML = '';
+  const top = h(`<header><div class="in"><h1>🩶 미정 일정 넣기</h1><span class="muted" id="who"></span><button type="button" class="btn-sm" id="out">로그아웃</button></div></header>`);
+  $('#who', top).textContent = S.user ? S.user.id : '';
+  $('#out', top).onclick = () => { if (confirm('로그아웃할까요?')) logout(); };
+  app.append(top);
+
+  const wrap = h(`<div class="wrap">
+    <p class="muted" style="margin:6px 2px 0">여기서 넣은 일정은 영업일지의 <b>🙋 담당 미정</b> 칸에 올라가요. 영업사원이 <b>🙋 맡기</b>로 가져가서 시간을 정해요.</p>
+    <form class="card" id="fm" novalidate>
+      <div id="editBar" class="editbar" hidden>✏️ <b>일정 고치는 중</b> <button type="button" class="btn-sm" id="cancel">취소</button></div>
+      <label class="f">종류 <span class="req">필수</span></label>
+      <div class="seg" id="cat"><button type="button" data-v="처방전">처방전</button><button type="button" data-v="기타">기타</button></div>
+      <div class="muted" id="catHint" style="margin-top:6px"></div>
+
+      <label class="f" for="date">날짜 <span class="req">필수</span></label>
+      <input type="date" id="date" name="date">
+
+      <label class="f" for="hosp">병원 <span class="req">필수</span></label>
+      <input id="hosp" name="hospital" autocomplete="off" placeholder="병원 이름 몇 글자만 입력">
+      <div id="pkH"></div>
+
+      <div id="patW" hidden>
+        <label class="f" for="pat">환자 <span class="req">필수</span> <span class="opt">여러 명이면 한 명씩 추가</span></label>
+        <div class="row"><input id="pat" autocomplete="off" placeholder="환자 이름"><button type="button" id="patAdd">추가</button></div>
+        <div class="chips" id="patChips"></div>
+        <div id="pkT"></div>
+      </div>
+
+      <label class="f" for="memo">내용 <span class="opt">선택</span></label>
+      <textarea id="memo" placeholder=""></textarea>
+
+      <div class="err" id="ferr"></div>
+      <button type="submit" class="btn-pri save" id="save">미정 일정으로 저장</button>
+    </form>
+    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">미정인 일정만 고칠 수 있어요</span></label><div id="list" class="muted">불러오는 중…</div></div>
+  </div>`);
+  app.append(wrap);
+
+  const F = {
+    cat: '', pats: [], newHospOk: new Set(), edit: null   /* edit: 고치는 중인 기록 (없으면 새로 넣기) */
+  };
+  const dateI = $('#date', wrap), hospI = $('#hosp', wrap), patI = $('#pat', wrap), memoI = $('#memo', wrap);
+  const hospNames = () => S.master.hospitals.map(x => x.name);
+  const findHosp = n => S.master.hospitals.find(x => x.name === n);
+  const patsOf = hn => (S.master.patients || []).filter(p => p.hospital === hn).sort((a, b) => a.name.localeCompare(b.name));
+
+  /* 종류 */
+  function drawCat() {
+    wrap.querySelectorAll('#cat button').forEach(b => b.classList.toggle('on', b.dataset.v === F.cat));
+    const rx = F.cat === '처방전';
+    $('#patW', wrap).hidden = !rx;
+    $('#catHint', wrap).textContent = F.cat === '기타' ? '환자 직배(직접 배송) 같은 일은 기타로 넣고, 내용에 적어 주세요' : '';
+    memoI.placeholder = F.cat === '기타' ? '예: 홍길동 환자 직배, 카테터 2박스' : '전달할 내용이 있으면 적어 주세요';
+    drawPatPick();
+  }
+  wrap.querySelectorAll('#cat button').forEach(b => b.onclick = () => { F.cat = b.dataset.v; drawCat(); });
+
+  /* 병원: 입력한 글자가 들어간 병원 + 비슷한 이름의 병원을 버튼으로 */
+  function drawHospPick() {
+    const box = $('#pkH', wrap); box.innerHTML = '';
+    const hn = hospI.value.trim(), all = hospNames();
+    if (findHosp(hn)) { drawPatPick(); return; }
+    const hit = hn ? all.filter(x => x.includes(hn)) : [];
+    const k = hospKey(hn);
+    const sim = hn && k ? all.filter(x => { const a = hospKey(x); return a && (a.includes(k) || k.includes(a)); }).filter(x => !hit.includes(x)) : [];
+    const list = hit.concat(sim).slice(0, 12);
+    if (list.length) {
+      const row = h('<div class="pick"></div>');
+      list.forEach(n => { const b = h('<button type="button"></button>'); b.textContent = n; b.onclick = () => { hospI.value = n; drawHospPick(); }; row.append(b); });
+      box.append(row);
+    }
+    if (hn) {
+      const nb = h(`<div class="newh"><div>🏥 <b></b> 은(는) <b>목록에 없는 병원</b>이에요.${list.length ? ' 위에서 맞는 병원을 고르세요.' : ''}</div><div class="mh-list"></div></div>`);
+      $('b', nb).textContent = `'${hn}'`;
+      if (F.newHospOk.has(hn)) $('.mh-list', nb).append(h('<span class="ok">✓ 새 병원으로 등록해요</span>'));
+      else {
+        const add = h('<button type="button" class="btn-sm"></button>'); add.textContent = `＋ '${hn}' 새 병원으로 등록`;
+        add.onclick = () => { F.newHospOk.add(hn); drawHospPick(); };
+        $('.mh-list', nb).append(add);
+      }
+      box.append(nb);
+    }
+    drawPatPick();
+  }
+  hospI.addEventListener('input', drawHospPick);
+
+  /* 환자: 이 병원에 등록된 환자를 버튼으로 */
+  function drawPatChips() {
+    const c = $('#patChips', wrap); c.innerHTML = '';
+    F.pats.forEach((n, i) => {
+      const ch = h('<span class="chip"><span></span><button type="button" title="빼기">✕</button></span>');
+      $('span', ch).textContent = n;
+      $('button', ch).onclick = () => { F.pats.splice(i, 1); drawPatChips(); drawPatPick(); };
+      c.append(ch);
+    });
+  }
+  function addPat(n) {
+    n = String(n || '').replace(/,/g, ' ').trim();
+    if (!n) return;
+    if (!F.pats.includes(n)) F.pats.push(n);
+    patI.value = ''; drawPatChips(); drawPatPick();
+  }
+  function drawPatPick() {
+    const box = $('#pkT', wrap); box.innerHTML = '';
+    if (F.cat !== '처방전') return;
+    const hn = hospI.value.trim();
+    if (!findHosp(hn)) return;
+    const typed = patI.value.trim();
+    const ps = patsOf(hn).filter(p => !F.pats.includes(p.name) && (!typed || p.name.includes(typed)));
+    if (!ps.length) return;
+    const row = h('<div class="pick"></div>');
+    ps.slice(0, 12).forEach(p => { const b = h('<button type="button"></button>'); b.textContent = '＋ ' + p.name + (p.dept && p.dept !== RX_DEPT ? ` (${p.dept})` : ''); b.onclick = () => addPat(p.name); row.append(b); });
+    box.append(row);
+  }
+  $('#patAdd', wrap).onclick = () => addPat(patI.value);
+  patI.addEventListener('input', drawPatPick);
+  patI.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addPat(patI.value); } });
+
+  /* 저장 */
+  const fm = $('#fm', wrap), err = $('#ferr', wrap), btn = $('#save', wrap);
+  fm.onsubmit = async ev => {
+    ev.preventDefault();
+    err.textContent = '';
+    if (patI.value.trim()) addPat(patI.value);   /* 추가를 안 누르고 적어만 둔 이름도 넣기 */
+    const date = dateI.value, hn = hospI.value.trim(), memo = memoI.value;
+    const miss = [];
+    if (!F.cat) miss.push('종류');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) miss.push('날짜');
+    if (!hn) miss.push('병원');
+    if (F.cat === '처방전' && !F.pats.length) miss.push('환자');
+    if (miss.length) { err.textContent = `${miss.join(' · ')}을(를) 입력해 주세요`; return; }
+    if (!findHosp(hn) && !F.newHospOk.has(hn)) { err.textContent = `'${hn}'은(는) 목록에 없는 병원이에요. 위에서 병원을 고르거나 [새 병원으로 등록]을 눌러 주세요`; hospI.focus(); return; }
+    const rx = F.cat === '처방전';
+    /* 진료과: 이미 등록된 환자면 그 환자의 과, 아니면 비뇨의학과 (환자 정보의 과가 바뀌지 않게) */
+    let dept = '';
+    if (rx) { const p = patsOf(hn).find(x => x.name === F.pats[0]); dept = (p && p.dept) || RX_DEPT; }
+    const editing = F.edit;
+    btn.disabled = true; btn.textContent = '저장 중…';
+    try {
+      let record;
+      if (editing) {
+        /* 고치기 직전에 다시 확인: 그사이 영업사원이 맡아 갔으면 고치지 않음 */
+        const now = (await api('listRecords', { from: editing.date, to: editing.date })).find(x => x.id === editing.id);
+        if (!now) throw new Error('이 일정을 찾을 수 없어요 (삭제됐을 수 있어요)');
+        if (now.author !== NOBODY) { F.edit = null; resetForm(); loadList(); throw new Error(`이미 ${now.author}님이 맡아 간 일정이라 고칠 수 없어요`); }
+        const oldRx = {}; (now.patient ? String(now.patient).split(',') : []).forEach((n, i) => { oldRx[n.trim()] = (String(now.rxType || '').split(',')[i] || '').trim(); });
+        /* 담당자(author)는 보내지 않음 → 서버가 지금 담당자를 그대로 둠. 나머지 칸은 원래 값 유지 */
+        record = Object.assign({}, now, { date, category: F.cat, hospital: hn, dept, content: memo, done: now.status === '완료' });
+        delete record.author;
+        if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(n => oldRx[n] || ''); } else { record.patient = ''; record.rxType = ''; if (now.category === '처방전') record.products = []; }
+      } else {
+        record = { date, category: F.cat, author: NOBODY, hospital: hn, dept, content: memo, done: false };
+        if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(() => ''); }
+      }
+      const r = await api('saveRecord', { record });
+      if (r && r.master) setMaster(r.master);
+      toast(editing ? '고쳤어요' : '미정 일정으로 저장했어요');
+      F.edit = null; resetForm(); loadList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { err.textContent = e.message; }
+    btn.disabled = false; btn.textContent = F.edit ? '고친 내용 저장' : '미정 일정으로 저장';
+  };
+  /* 입력 칸 비우기 (새로 넣을 때는 종류를 그대로 둠) */
+  function resetForm() {
+    dateI.value = ''; hospI.value = ''; memoI.value = ''; patI.value = ''; F.pats = []; F.newHospOk.clear(); err.textContent = '';
+    $('#editBar', wrap).hidden = !F.edit; btn.textContent = F.edit ? '고친 내용 저장' : '미정 일정으로 저장';
+    drawCat(); drawPatChips(); drawHospPick();
+  }
+  function startEdit(r) {
+    F.edit = r; resetForm();
+    F.cat = r.category; dateI.value = r.date; hospI.value = r.hospital || ''; memoI.value = r.content || '';
+    F.pats = r.category === '처방전' && r.patient ? String(r.patient).split(',').map(x => x.trim()).filter(Boolean) : [];
+    drawCat(); drawPatChips(); drawHospPick();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  $('#cancel', wrap).onclick = () => { F.edit = null; resetForm(); };
+
+  /* 내가 넣은 일정 목록: 지난 30일 ~ 앞으로 180일, 미정인 것만 [고치기] */
+  async function loadList() {
+    const box = $('#list', wrap);
+    const t = new Date(), a = new Date(t), b = new Date(t); a.setDate(a.getDate() - 30); b.setDate(b.getDate() + 180);
+    let recs;
+    try { recs = await api('listRecords', { from: ymd(a), to: ymd(b) }); }
+    catch (e) { box.textContent = '불러오지 못했어요: ' + e.message; return; }
+    const me = S.user && S.user.id;
+    const mine = (recs || []).filter(r => r.writer === me && r.status !== '연기' && r.status !== '보류' && (r.category === '처방전' || r.category === '기타'))
+      .sort((x, y) => y.date.localeCompare(x.date));
+    box.innerHTML = '';
+    if (!mine.length) { box.textContent = '아직 넣은 일정이 없어요'; return; }
+    mine.forEach(r => {
+      const open = r.author === NOBODY && r.status !== '완료';
+      const it = h('<div class="it"><span class="badge"></span><div class="tx"><div class="l1"></div><div class="sub"></div></div></div>');
+      if (!open) it.classList.add('off');
+      $('.badge', it).textContent = r.category === '처방전' ? '처' : '기';
+      $('.l1', it).textContent = [md(r.date), r.hospital, r.category === '처방전' ? r.patient : ''].filter(Boolean).join(' · ');
+      const tag = h('<span class="tag"></span>');
+      tag.textContent = r.status === '완료' ? '완료' : r.author === NOBODY ? '🩶 미정' : `${r.author} 맡음`;
+      $('.l1', it).append(tag);
+      $('.sub', it).textContent = String(r.content || '').split('\n')[0];
+      if (open) { const eb = h('<button type="button" class="btn-sm">고치기</button>'); eb.onclick = () => startEdit(r); it.append(eb); }
+      box.append(it);
+    });
+  }
+  drawCat(); drawHospPick(); loadList();
+}
+
+/* ---------- 시작 ---------- */
+(async () => {
+  if (!S.token) { renderLogin(); return; }
+  app.append(h('<p class="muted" style="text-align:center;margin-top:30vh">불러오는 중…</p>'));
+  try {
+    const today = ymd(new Date());
+    const d = await api('boot', { from: today, to: today });
+    S.user = d.user; setMaster(d.master); renderForm();
+  } catch (e) { if (S.token) { app.innerHTML = ''; app.append(h('<p class="err" style="text-align:center;margin-top:30vh"></p>')); $('.err', app).textContent = e.message; } }
+})();
+</script>
+</body>
+</html>
