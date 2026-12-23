@@ -94,6 +94,31 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2600);
 }
 
+/* 카톡 공유 글: 날짜를 '2027년 1월 3일(일)'처럼 또렷하게 → 카톡방에서 날짜를 눌러 일정으로 등록하기 쉽게 */
+function shareText(r) {
+  const d = new Date(r.date + 'T00:00:00');
+  const day = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${WD[d.getDay()]})`;
+  const memo = String(r.content || '').trim(), lines = memo ? memo.split('\n') : [];
+  let head;
+  if (r.category === '처방전') {
+    const pats = Array.isArray(r.patient) ? r.patient : String(r.patient || '').split(',').map(x => x.trim()).filter(Boolean);
+    head = [`${day} 처방전 회수`, r.hospital, pats.join(', ')].filter(Boolean).join(' · ');
+    return [head].concat(lines).join('\n');
+  }
+  head = [`${day} ${lines[0] || '기타'}`, r.hospital].filter(Boolean).join(' · ');
+  return [head].concat(lines.slice(1)).join('\n');
+}
+async function shareKakao(r) {
+  const text = shareText(r);
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  /* 공유 창이 없는 PC: 글을 복사 → 카톡방에 붙여넣기 */
+  try { await navigator.clipboard.writeText(text); toast('글을 복사했어요. 카톡방에 붙여넣어 주세요'); }
+  catch (e) { prompt('아래 글을 복사해서 카톡방에 붙여넣어 주세요', text); }
+}
+
 async function api(action, data = {}) {
   const body = Object.assign({ action, token: S.token }, data);
   let r, res;
@@ -173,12 +198,14 @@ function renderForm() {
       <div class="err" id="ferr"></div>
       <button type="submit" class="btn-pri save" id="save">미정 일정으로 저장</button>
     </form>
+    <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div>
+      <button type="button" class="btn-pri" id="justShare" style="width:100%;margin-top:12px;background:#fee500;border-color:#fee500;color:#191919">📤 카톡으로 보내기</button></div>
     <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">미정인 일정만 고칠 수 있어요</span></label><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
   app.append(wrap);
 
   const F = {
-    cat: '', pats: [], newHospOk: new Set(), edit: null   /* edit: 고치는 중인 기록 (없으면 새로 넣기) */
+    cat: '처방전', pats: [], newHospOk: new Set(), edit: null   /* edit: 고치는 중인 기록 (없으면 새로 넣기) */
   };
   const dateI = $('#date', wrap), hospI = $('#hosp', wrap), patI = $('#pat', wrap), memoI = $('#memo', wrap);
   const hospNames = () => S.master.hospitals.map(x => x.name);
@@ -296,6 +323,10 @@ function renderForm() {
       const r = await api('saveRecord', { record });
       if (r && r.master) setMaster(r.master);
       toast(editing ? '고쳤어요' : '미정 일정으로 저장했어요');
+      const shown = { date, category: F.cat, hospital: hn, patient: rx ? F.pats.slice() : [], content: memo };
+      $('#justTx', wrap).textContent = shareText(shown);
+      $('#justBox', wrap).hidden = false;
+      $('#justShare', wrap).onclick = () => shareKakao(shown);
       F.edit = null; resetForm(); loadList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { err.textContent = e.message; }
@@ -308,6 +339,7 @@ function renderForm() {
     drawCat(); drawPatChips(); drawHospPick();
   }
   function startEdit(r) {
+    $('#justBox', wrap).hidden = true;
     F.edit = r; resetForm();
     F.cat = r.category; dateI.value = r.date; hospI.value = r.hospital || ''; memoI.value = r.content || '';
     F.pats = r.category === '처방전' && r.patient ? String(r.patient).split(',').map(x => x.trim()).filter(Boolean) : [];
@@ -338,6 +370,7 @@ function renderForm() {
       tag.textContent = r.status === '완료' ? '완료' : r.author === NOBODY ? '🩶 미정' : `${r.author} 맡음`;
       $('.l1', it).append(tag);
       $('.sub', it).textContent = String(r.content || '').split('\n')[0];
+      const sb = h('<button type="button" class="btn-sm" title="카톡으로 보내기">📤</button>'); sb.onclick = () => shareKakao(r); it.append(sb);
       if (open) { const eb = h('<button type="button" class="btn-sm">고치기</button>'); eb.onclick = () => startEdit(r); it.append(eb); }
       box.append(it);
     });
