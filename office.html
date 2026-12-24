@@ -70,6 +70,9 @@ header h1{font-size:19px;margin:0;flex:1}
 .it .tx{flex:1;min-width:0}
 .it .sub{color:var(--sub);font-size:14px;margin-top:2px;word-break:break-all}
 .it.off{opacity:.6}
+.it{flex-wrap:wrap}.it .tx{flex:1 1 200px}.it .bt{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-left:auto}
+.btn-red{color:var(--red);border-color:#f5b5b5}
+.leftk{background:#fff4d6;border-radius:10px;padding:10px 12px;margin:4px 0 12px}
 .tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:13px;font-weight:700;background:#eef2fb;color:var(--pri-d);margin-left:4px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2433;color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;z-index:20;max-width:90vw}
 </style>
@@ -139,11 +142,11 @@ function shareText(r) {
 }
 /* ---------- 카톡 일정 등록하기: 크롬 확장 프로그램이 톡캘린더 등록 화면을 열고 채움 ([저장]은 사람이) ---------- */
 const KAKAO_ROOM = '웰스펙 영업방';   /* 초대할 단톡방 이름 (카톡에 보이는 이름과 똑같이) */
-const KX = { on: false, saved: {}, redraw: null };
+const KX = { on: false, ver: '', saved: {}, redraw: null };   /* ver: 지우기까지 되는 확장은 1.1부터, 예전 것은 빈칸 */
 const isPC = !matchMedia('(pointer:coarse)').matches;
 window.addEventListener('message', e => {
   if (e.source !== window || e.origin !== location.origin || !e.data || e.data.yj !== 'kakao-ready') return;
-  KX.on = true; KX.saved = e.data.saved || {}; if (KX.redraw) KX.redraw();
+  KX.on = true; KX.ver = e.data.ver || ''; KX.saved = e.data.saved || {}; if (KX.redraw) KX.redraw();
 });
 window.postMessage({ yj: 'kakao-hello' }, location.origin);
 function kakaoJob(r) {
@@ -154,16 +157,36 @@ function kakaoJob(r) {
   return job;
 }
 /* '' = 아직, 'ok' = 등록함, 'chg' = 등록한 뒤 날짜·시간·내용이 바뀜 */
-function kakaoState(r) { const v = KX.saved[r.id]; return !v ? '' : v.sig === kakaoJob(r).sig ? 'ok' : 'chg'; }
+function kakaoState(r) { const v = KX.saved[r.id]; return !v || !v.sig ? '' : v.sig === kakaoJob(r).sig ? 'ok' : 'chg'; }
 function openKakao(r) {
   if (!KX.on) { showKakaoHelp(); return; }
   const st = kakaoState(r);
   if (st === 'ok' && !confirm('이미 카톡에 등록한 일정이에요. 한 번 더 등록할까요?\n(모두에게 초대가 또 가요)')) return;
-  if (st === 'chg' && !confirm('카톡에 등록한 뒤 바뀐 일정이에요. 새로 등록할까요?\n톡캘린더에 있는 예전 일정은 직접 지워 주세요.')) return;
+  if (st === 'chg' && !confirm('카톡에 등록한 뒤 바뀐 일정이에요. 새로 등록할까요?\n' + (KX.ver ? '저장한 뒤 목록 위쪽에서 예전 일정을 지울 수 있어요.' : '톡캘린더에 있는 예전 일정은 직접 지워 주세요.'))) return;
   window.postMessage({ yj: 'kakao-open', job: kakaoJob(r) }, location.origin);
 }
-function showKakaoHelp() {
-  const m = h(`<div class="kh"><div class="khb"><h2>📅 처음 한 번만 설치해 주세요</h2>
+/* 톡캘린더에서 지우기: 확장이 그 일정을 찾아 펼쳐 줌 ([삭제]는 사람이). sig = 날짜|시간|제목 */
+const sigJob = (id, sig) => { const p = String(sig).split('|'); return { id, sig, date: p[0], time: p[1], title: p.slice(2).join('|') }; };
+function openKakaoDel(id, sig) {
+  if (!KX.ver) { showKakaoHelp(true); return; }
+  window.postMessage({ yj: 'kakao-delete', job: sigJob(id, sig) }, location.origin);
+}
+/* 영업일지에서는 지웠거나 바뀌었는데 톡캘린더에는 남아 있는 일정 (이 PC에서 등록한 것만) */
+function kakaoLeft(recs, to) {
+  const has = new Set((recs || []).map(r => r.id)), out = [], today = ymd(new Date());
+  Object.keys(KX.saved).forEach(id => { const v = KX.saved[id]; (v.old || []).concat(v.sig && !has.has(id) ? v.sig : []).forEach(s => { const j = sigJob(id, s); if (j.date >= today && j.date <= to) out.push(j); }); });
+  return out.sort((a, b) => a.sig.localeCompare(b.sig));
+}
+function showKakaoHelp(upd) {
+  const m = h(upd ? `<div class="kh"><div class="khb"><h2>🔄 설치한 프로그램을 새것으로 바꿔 주세요</h2>
+    <p class="muted">톡캘린더에서도 지우려면 새 버전이 필요해요. 처음 한 번만 하면 돼요.</p>
+    <ol><li><a href="kakao-ext.zip" download>새 설치 파일 받기 (kakao-ext.zip)</a> → <b>압축 풀기</b></li>
+    <li>새로 푼 폴더 <b>안의 파일 4개</b>를 모두 복사해서, 전에 설치한 폴더에 <b>덮어쓰기</b></li>
+    <li>크롬 주소창에 <b>chrome://extensions</b> 입력</li>
+    <li><b>영업일지 카톡 일정 채우기</b> 칸의 <b>동그란 화살표(↻)</b> 누르기</li>
+    <li>이 화면을 <b>새로고침(F5)</b></li></ol>
+    <p class="muted">확장 프로그램을 '삭제'하지는 마세요. 카톡 등록함 표시가 지워져요.</p>
+    <button type="button" class="btn-pri" style="width:100%">닫기</button></div></div>` : `<div class="kh"><div class="khb"><h2>📅 처음 한 번만 설치해 주세요</h2>
     <ol><li><a href="kakao-ext.zip" download>설치 파일 받기 (kakao-ext.zip)</a></li>
     <li>받은 파일을 마우스 오른쪽 → <b>압축 풀기</b> (푼 폴더는 지우지 마세요)</li>
     <li>크롬 주소창에 <b>chrome://extensions</b> 입력</li>
@@ -272,7 +295,7 @@ function renderForm() {
       <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
       <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요.</div>
       <button type="button" id="justShare" style="width:100%;margin-top:10px">📤 카톡으로 글 보내기</button></div>
-    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">미정인 일정만 고칠 수 있어요</span></label><div id="list" class="muted">불러오는 중…</div></div>
+    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">미정인 일정만 고치고 지울 수 있어요</span></label><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
   app.append(wrap);
 
@@ -410,7 +433,7 @@ function renderForm() {
       $('#justTx', wrap).textContent = shareText(shown);
       $('#justBox', wrap).hidden = false;
       $('#justShare', wrap).onclick = () => shareKakao(shown);
-      shown.id = r && r.id; $('#justKakao', wrap).hidden = $('#justKHint', wrap).hidden = !isPC || !shown.id;
+      shown.id = F.just = r && r.id; $('#justKakao', wrap).hidden = $('#justKHint', wrap).hidden = !isPC || !shown.id;
       $('#justKakao', wrap).onclick = () => openKakao(shown);
       F.edit = null; resetForm(); loadList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -442,7 +465,39 @@ function renderForm() {
     let recs;
     try { recs = await api('listRecords', { from: ymd(a), to: ymd(b) }); }
     catch (e) { box.textContent = '불러오지 못했어요: ' + e.message; return; }
-    KX.redraw = () => drawList(recs); drawList(recs);
+    KX.redraw = () => { drawLeft(recs, ymd(b)); drawList(recs); }; KX.redraw();
+  }
+  function drawLeft(recs, to) {
+    const box = $('#left', wrap), ls = isPC ? kakaoLeft(recs, to) : []; box.innerHTML = '';
+    if (!ls.length) return;
+    const w = h('<div class="leftk"><b>⚠ 톡캘린더에 아직 남은 일정</b><div class="muted">지웠거나 바뀐 일정이에요. 누르면 톡캘린더에서 찾아 드려요.</div></div>');
+    ls.forEach(j => {
+      const it = h('<div class="it"><div class="tx"></div><button type="button" class="btn-sm btn-red">톡캘린더에서 지우기</button><button type="button" class="btn-sm">이미 지움</button></div>');
+      $('.tx', it).textContent = `${md(j.date)} ${j.time ? tmLabel(j.time) : '시간 미정'} · ${j.title}`;
+      const bs = it.querySelectorAll('button');
+      bs[0].onclick = () => openKakaoDel(j.id, j.sig);
+      bs[1].onclick = () => { if (!KX.ver) { showKakaoHelp(true); return; } if (confirm('톡캘린더에서 이미 지웠나요? 이 안내만 없애요.')) window.postMessage({ yj: 'kakao-forget', id: j.id, sig: j.sig }, location.origin); };
+      w.append(it);
+    });
+    box.append(w);
+  }
+  /* 삭제: 미정인 것만. 카톡에 등록한 일정이면 톡캘린더 창도 바로 열기 */
+  async function removeRec(r, b) {
+    const v = isPC && KX.saved[r.id], name = $('.l1', b.closest('.it')).firstChild.textContent;
+    const sig = v && v.sig;
+    if (!confirm(`이 일정을 삭제할까요?\n${name}\n\n` + (sig ? '톡캘린더 창도 열려요. 거기서 [삭제]를 한 번 더 눌러 주세요.' : '카톡에도 등록했다면, 등록한 PC의 이 화면에서 톡캘린더 일정도 지워 주세요.'))) return;
+    b.disabled = true;
+    try {
+      const now = (await api('listRecords', { from: r.date, to: r.date })).find(x => x.id === r.id);
+      if (now && now.author !== NOBODY) throw new Error(`이미 ${now.author}님이 맡아 간 일정이라 지울 수 없어요`);
+      if (now && now.status === '완료') throw new Error('이미 완료된 일정이라 지울 수 없어요');
+      if (now) await api('deleteRecord', { id: r.id });
+      if (F.edit && F.edit.id === r.id) { F.edit = null; resetForm(); }
+      if (F.just === r.id) $('#justBox', wrap).hidden = true;
+      toast('삭제했어요');
+      if (sig) openKakaoDel(r.id, sig);
+    } catch (e) { toast(e.message); }
+    b.disabled = false; loadList();
   }
   function drawList(recs) {
     const box = $('#list', wrap), me = S.user && S.user.id;
@@ -452,7 +507,7 @@ function renderForm() {
     if (!mine.length) { box.textContent = '아직 넣은 일정이 없어요'; return; }
     mine.forEach(r => {
       const open = r.author === NOBODY && r.status !== '완료';
-      const it = h('<div class="it"><span class="badge"></span><div class="tx"><div class="l1"></div><div class="sub"></div></div></div>');
+      const it = h('<div class="it"><span class="badge"></span><div class="tx"><div class="l1"></div><div class="sub"></div></div><div class="bt"></div></div>'), bt = $('.bt', it);
       if (!open) it.classList.add('off');
       $('.badge', it).textContent = r.category === '처방전' ? '처' : '기';
       const pm = patsMemo(r);
@@ -465,10 +520,10 @@ function renderForm() {
         const st = kakaoState(r), kb = h('<button type="button" class="btn-sm btn-kk"></button>');
         kb.textContent = st === 'ok' ? '✓ 카톡 등록함' : st === 'chg' ? '⚠ 바뀜 · 다시 등록' : '📅 카톡 등록';
         if (st) kb.classList.add(st === 'ok' ? 'done' : 'chg');
-        kb.title = '톡캘린더에 등록하기'; kb.onclick = () => openKakao(r); it.append(kb);
+        kb.title = '톡캘린더에 등록하기'; kb.onclick = () => openKakao(r); bt.append(kb);
       }
-      const sb = h('<button type="button" class="btn-sm" title="카톡으로 글 보내기">📤</button>'); sb.onclick = () => shareKakao(r); it.append(sb);
-      if (open) { const eb = h('<button type="button" class="btn-sm">고치기</button>'); eb.onclick = () => startEdit(r); it.append(eb); }
+      const sb = h('<button type="button" class="btn-sm" title="카톡으로 글 보내기">📤</button>'); sb.onclick = () => shareKakao(r); bt.append(sb);
+      if (open) { const eb = h('<button type="button" class="btn-sm">고치기</button>'); eb.onclick = () => startEdit(r); const db = h('<button type="button" class="btn-sm btn-red">삭제</button>'); db.onclick = () => removeRec(r, db); bt.append(eb, db); }
       box.append(it);
     });
   }
