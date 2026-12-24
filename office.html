@@ -58,6 +58,10 @@ header h1{font-size:19px;margin:0;flex:1}
 .login h1{margin:0 0 6px;font-size:26px;text-align:center}
 .login p{text-align:center;margin:0 0 14px}
 .login button{width:100%;margin-top:20px;font-size:19px;min-height:54px}
+.btn-kk{background:#fee500;border-color:#fee500;color:#191919;font-weight:700}
+.btn-kk.done{background:#eef7f0;border-color:#bfe3c9;color:var(--ok)}.btn-kk.chg{background:#fdecec;border-color:#f5b5b5;color:var(--red)}
+.kh{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
+.khb{background:#fff;border-radius:16px;padding:20px 22px;max-width:520px;max-height:90vh;overflow:auto}.khb h2{margin:0 0 8px;font-size:20px}.khb li{margin:9px 0;line-height:1.5}
 .editbar{margin-top:12px;padding:8px 12px;background:#fff4d6;border-radius:10px;display:flex;align-items:center;gap:8px}
 .editbar button{margin-left:auto}
 .it{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:15px;color:var(--txt)}
@@ -132,6 +136,44 @@ function shareText(r) {
   if (r.category === '처방전') return [[`${day} 처방전 회수`, r.hospital, pm.rx.join(', ')].filter(Boolean).join(' · ')].concat(lines).join('\n');
   return [[`${day} ${lines[0] || '기타'}`, r.hospital, pm.pats.join(', ')].filter(Boolean).join(' · ')].concat(lines.slice(1)).join('\n');
 }
+/* ---------- 카톡 일정 등록하기: 크롬 확장 프로그램이 톡캘린더 등록 화면을 열고 채움 ([저장]은 사람이) ---------- */
+const KAKAO_ROOM = '웰스펙 영업방';   /* 초대할 단톡방 이름 (카톡에 보이는 이름과 똑같이) */
+const KX = { on: false, saved: {}, redraw: null };
+const isPC = !matchMedia('(pointer:coarse)').matches;
+window.addEventListener('message', e => {
+  if (e.source !== window || e.origin !== location.origin || !e.data || e.data.yj !== 'kakao-ready') return;
+  KX.on = true; KX.saved = e.data.saved || {}; if (KX.redraw) KX.redraw();
+});
+window.postMessage({ yj: 'kakao-hello' }, location.origin);
+function kakaoJob(r) {
+  const pm = patsMemo(r), lines = pm.memo.trim() ? pm.memo.trim().split('\n') : [], rx = r.category === '처방전';
+  const title = [rx ? '처방전 회수' : lines[0] || '기타', r.hospital, (pm.rx || pm.pats).join(', ')].filter(Boolean).join(' · ');
+  const job = { id: r.id, title, date: r.date, time: r.time || '', desc: (rx ? lines : lines.slice(1)).join('\n'), room: KAKAO_ROOM };
+  job.sig = [job.date, job.time, job.title].join('|');
+  return job;
+}
+/* '' = 아직, 'ok' = 등록함, 'chg' = 등록한 뒤 날짜·시간·내용이 바뀜 */
+function kakaoState(r) { const v = KX.saved[r.id]; return !v ? '' : v.sig === kakaoJob(r).sig ? 'ok' : 'chg'; }
+function openKakao(r) {
+  if (!KX.on) { showKakaoHelp(); return; }
+  const st = kakaoState(r);
+  if (st === 'ok' && !confirm('이미 카톡에 등록한 일정이에요. 한 번 더 등록할까요?\n(모두에게 초대가 또 가요)')) return;
+  if (st === 'chg' && !confirm('카톡에 등록한 뒤 바뀐 일정이에요. 새로 등록할까요?\n톡캘린더에 있는 예전 일정은 직접 지워 주세요.')) return;
+  window.postMessage({ yj: 'kakao-open', job: kakaoJob(r) }, location.origin);
+}
+function showKakaoHelp() {
+  const m = h(`<div class="kh"><div class="khb"><h2>📅 처음 한 번만 설치해 주세요</h2>
+    <ol><li><a href="kakao-ext.zip" download>설치 파일 받기 (kakao-ext.zip)</a></li>
+    <li>받은 파일을 마우스 오른쪽 → <b>압축 풀기</b> (푼 폴더는 지우지 마세요)</li>
+    <li>크롬 주소창에 <b>chrome://extensions</b> 입력</li>
+    <li>오른쪽 위 <b>개발자 모드</b> 켜기</li>
+    <li>왼쪽 위 <b>압축해제된 확장 프로그램을 로드</b> → 푼 <b>kakao-ext</b> 폴더 고르기</li>
+    <li>이 화면을 <b>새로고침(F5)</b></li></ol>
+    <button type="button" class="btn-pri" style="width:100%">닫기</button></div></div>`);
+  $('button', m).onclick = () => m.remove(); m.onclick = e => { if (e.target === m) m.remove(); };
+  document.body.append(m);
+}
+
 async function shareKakao(r) {
   const text = shareText(r);
   if (navigator.share) {
@@ -226,7 +268,9 @@ function renderForm() {
       <button type="submit" class="btn-pri save" id="save">미정 일정으로 저장</button>
     </form>
     <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div>
-      <button type="button" class="btn-pri" id="justShare" style="width:100%;margin-top:12px;background:#fee500;border-color:#fee500;color:#191919">📤 카톡으로 보내기</button></div>
+      <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
+      <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요.</div>
+      <button type="button" id="justShare" style="width:100%;margin-top:10px">📤 카톡으로 글 보내기</button></div>
     <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">미정인 일정만 고칠 수 있어요</span></label><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
   app.append(wrap);
@@ -365,6 +409,8 @@ function renderForm() {
       $('#justTx', wrap).textContent = shareText(shown);
       $('#justBox', wrap).hidden = false;
       $('#justShare', wrap).onclick = () => shareKakao(shown);
+      shown.id = r && r.id; $('#justKakao', wrap).hidden = $('#justKHint', wrap).hidden = !isPC || !shown.id;
+      $('#justKakao', wrap).onclick = () => openKakao(shown);
       F.edit = null; resetForm(); loadList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { err.textContent = e.message; }
@@ -395,7 +441,10 @@ function renderForm() {
     let recs;
     try { recs = await api('listRecords', { from: ymd(a), to: ymd(b) }); }
     catch (e) { box.textContent = '불러오지 못했어요: ' + e.message; return; }
-    const me = S.user && S.user.id;
+    KX.redraw = () => drawList(recs); drawList(recs);
+  }
+  function drawList(recs) {
+    const box = $('#list', wrap), me = S.user && S.user.id;
     const mine = (recs || []).filter(r => r.writer === me && r.status !== '연기' && r.status !== '보류' && (r.category === '처방전' || r.category === '기타'))
       .sort((x, y) => y.date.localeCompare(x.date));
     box.innerHTML = '';
@@ -411,7 +460,13 @@ function renderForm() {
       tag.textContent = r.status === '완료' ? '완료' : r.author === NOBODY ? '🩶 미정' : `${r.author} 맡음`;
       $('.l1', it).append(tag);
       $('.sub', it).textContent = pm.memo.split('\n')[0];
-      const sb = h('<button type="button" class="btn-sm" title="카톡으로 보내기">📤</button>'); sb.onclick = () => shareKakao(r); it.append(sb);
+      if (isPC && r.status !== '완료' && r.date >= ymd(new Date())) {
+        const st = kakaoState(r), kb = h('<button type="button" class="btn-sm btn-kk"></button>');
+        kb.textContent = st === 'ok' ? '✓ 카톡 등록함' : st === 'chg' ? '⚠ 바뀜 · 다시 등록' : '📅 카톡 등록';
+        if (st) kb.classList.add(st === 'ok' ? 'done' : 'chg');
+        kb.title = '톡캘린더에 등록하기'; kb.onclick = () => openKakao(r); it.append(kb);
+      }
+      const sb = h('<button type="button" class="btn-sm" title="카톡으로 글 보내기">📤</button>'); sb.onclick = () => shareKakao(r); it.append(sb);
       if (open) { const eb = h('<button type="button" class="btn-sm">고치기</button>'); eb.onclick = () => startEdit(r); it.append(eb); }
       box.append(it);
     });
