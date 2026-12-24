@@ -13,15 +13,15 @@
 *{box-sizing:border-box}
 html{touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;font-size:17px;-webkit-text-size-adjust:100%}
-button,input,textarea{font:inherit;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;min-height:44px}
 button:active{transform:translateY(1px)}
 button:disabled{opacity:.6;cursor:default}
 .btn-pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
 .btn-pri:hover{background:var(--pri-d)}
 .btn-sm{min-height:36px;padding:5px 11px;font-size:15px}
-input,textarea{width:100%;border:1.5px solid #cfd5e1;border-radius:10px;padding:11px 12px;background:#fff;min-height:48px}
-input:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px #2f6fed22}
+input,textarea,select{width:100%;border:1.5px solid #cfd5e1;border-radius:10px;padding:11px 12px;background:#fff;min-height:48px}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px #2f6fed22}
 textarea{min-height:110px;resize:vertical;line-height:1.5}
 label.f{display:block;font-weight:700;margin:18px 0 6px;font-size:16px}
 .req{color:var(--red);font-weight:400;font-size:14px}
@@ -86,6 +86,9 @@ const $ = (s, el = document) => el.querySelector(s);
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
+/* 시간: 영업일지와 같은 목록 (오전 8시 ~ 오후 6시) */
+const TIMES = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'];
+const tmLabel = t => { if (!t) return ''; const hh = +t.slice(0, 2), mm = t.slice(3, 5); return (hh < 12 ? `오전 ${hh}시` : hh === 12 ? '오후 12시' : `오후 ${hh - 12}시`) + (mm && mm !== '00' ? ` ${mm}분` : ''); };
 const md = s => { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
 /* 병원 이름 비교용: 띄어쓰기·괄호·'병원·대학교' 같은 흔한 말을 빼고 비교 (영업일지와 같은 규칙) */
 const hospKey = x => String(x || '').replace(/\s|\(.*?\)|대학교|대학|부속|병원|의원|의료원|센터|학교법인/g, '');
@@ -124,7 +127,7 @@ function patsMemo(r) {
 /* 카톡 공유 글: 날짜를 '2027년 1월 3일(일)'처럼 또렷하게 → 카톡방에서 날짜를 눌러 일정으로 등록하기 쉽게 */
 function shareText(r) {
   const d = new Date(r.date + 'T00:00:00');
-  const day = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${WD[d.getDay()]})`;
+  const day = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${WD[d.getDay()]})${r.time ? ' ' + tmLabel(r.time) : ''}`;
   const pm = patsMemo(r), memo = pm.memo.trim(), lines = memo ? memo.split('\n') : [];
   if (r.category === '처방전') return [[`${day} 처방전 회수`, r.hospital, pm.rx.join(', ')].filter(Boolean).join(' · ')].concat(lines).join('\n');
   return [[`${day} ${lines[0] || '기타'}`, r.hospital, pm.pats.join(', ')].filter(Boolean).join(' · ')].concat(lines.slice(1)).join('\n');
@@ -192,7 +195,7 @@ function renderForm() {
   app.append(top);
 
   const wrap = h(`<div class="wrap">
-    <p class="muted" style="margin:6px 2px 0">여기서 넣은 일정은 영업일지의 <b>🙋 담당 미정</b> 칸에 올라가요. 영업사원이 <b>🙋 맡기</b>로 가져가서 시간을 정해요.</p>
+    <p class="muted" style="margin:6px 2px 0">여기서 넣은 일정은 영업일지의 <b>🙋 담당 미정</b> 칸에 올라가요. 영업사원이 <b>🙋 맡기</b>로 가져가요.</p>
     <form class="card" id="fm" novalidate>
       <div id="editBar" class="editbar" hidden>✏️ <b>일정 고치는 중</b> <button type="button" class="btn-sm" id="cancel">취소</button></div>
       <label class="f">종류 <span class="req">필수</span></label>
@@ -201,6 +204,9 @@ function renderForm() {
 
       <label class="f" for="date">날짜 <span class="req">필수</span></label>
       <input type="date" id="date" name="date">
+
+      <label class="f" for="time">시간 <span class="req">필수</span> <span class="opt">모르면 '시간 미정'</span></label>
+      <select id="time" name="time"></select>
 
       <label class="f" for="hosp">병원 <span class="req">필수</span></label>
       <input id="hosp" name="hospital" autocomplete="off" placeholder="병원 이름 몇 글자만 입력">
@@ -228,7 +234,15 @@ function renderForm() {
   const F = {
     cat: '처방전', pats: [], rx: {}, newHospOk: new Set(), edit: null   /* edit: 고치는 중인 기록 (없으면 새로 넣기) */
   };
-  const dateI = $('#date', wrap), hospI = $('#hosp', wrap), patI = $('#pat', wrap), memoI = $('#memo', wrap);
+  const dateI = $('#date', wrap), hospI = $('#hosp', wrap), patI = $('#pat', wrap), memoI = $('#memo', wrap), timeI = $('#time', wrap);
+  /* 시간 고르기: '' = 아직 안 고름, 'none' = 시간 미정 */
+  function setTime(v) {
+    timeI.innerHTML = '';
+    timeI.append(new Option('시간을 골라 주세요', ''), new Option('시간 미정', 'none'));
+    const ts = v && v !== 'none' && !TIMES.includes(v) ? TIMES.concat(v).sort() : TIMES;
+    ts.forEach(t => timeI.append(new Option(tmLabel(t), t)));
+    timeI.value = v || '';
+  }
   const hospNames = () => S.master.hospitals.map(x => x.name);
   const findHosp = n => S.master.hospitals.find(x => x.name === n);
   const patsOf = hn => (S.master.patients || []).filter(p => p.hospital === hn).sort((a, b) => a.name.localeCompare(b.name));
@@ -318,6 +332,7 @@ function renderForm() {
     const miss = [];
     if (!F.cat) miss.push('종류');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) miss.push('날짜');
+    if (!timeI.value) miss.push('시간');
     if (!hn) miss.push('병원');
     if (!F.pats.length) miss.push('환자');
     if (miss.length) { err.textContent = `${miss.join(' · ')}을(를) 입력해 주세요`; return; }
@@ -326,7 +341,7 @@ function renderForm() {
     /* 진료과: 이미 등록된 환자면 그 환자의 과, 아니면 비뇨의학과 (환자 정보의 과가 바뀌지 않게) */
     let dept = '';
     if (rx) { const p = patsOf(hn).find(x => x.name === F.pats[0]); dept = (p && p.dept) || RX_DEPT; }
-    const editing = F.edit;
+    const editing = F.edit, time = timeI.value === 'none' ? '' : timeI.value;
     btn.disabled = true; btn.textContent = '저장 중…';
     try {
       let record;
@@ -336,17 +351,17 @@ function renderForm() {
         if (!now) throw new Error('이 일정을 찾을 수 없어요 (삭제됐을 수 있어요)');
         if (now.author !== NOBODY) { F.edit = null; resetForm(); loadList(); throw new Error(`이미 ${now.author}님이 맡아 간 일정이라 고칠 수 없어요`); }
         /* 담당자(author)는 보내지 않음 → 서버가 지금 담당자를 그대로 둠. 나머지 칸은 원래 값 유지 */
-        record = Object.assign({}, now, { date, category: F.cat, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: now.status === '완료' });
+        record = Object.assign({}, now, { date, time, category: F.cat, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: now.status === '완료' });
         delete record.author;
         if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(n => F.rx[n] || ''); } else { record.patient = ''; record.rxType = ''; if (now.category === '처방전') record.products = []; }
       } else {
-        record = { date, category: F.cat, author: NOBODY, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: false };
+        record = { date, time, category: F.cat, author: NOBODY, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: false };
         if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(n => F.rx[n] || ''); }
       }
       const r = await api('saveRecord', { record });
       if (r && r.master) setMaster(r.master);
       toast(editing ? '고쳤어요' : '미정 일정으로 저장했어요');
-      const shown = { date, category: F.cat, hospital: hn, patient: rx ? F.pats.slice() : '', rxType: rx ? F.pats.map(n => F.rx[n] || '') : '', content: rx ? memo : etcPack(F.pats, memo) };
+      const shown = { date, time, category: F.cat, hospital: hn, patient: rx ? F.pats.slice() : '', rxType: rx ? F.pats.map(n => F.rx[n] || '') : '', content: rx ? memo : etcPack(F.pats, memo) };
       $('#justTx', wrap).textContent = shareText(shown);
       $('#justBox', wrap).hidden = false;
       $('#justShare', wrap).onclick = () => shareKakao(shown);
@@ -358,7 +373,7 @@ function renderForm() {
   /* 입력 칸 비우기 (종류는 늘 처방전으로 돌아감) */
   function resetForm() {
     if (!F.edit) F.cat = '처방전';
-    dateI.value = ''; hospI.value = ''; memoI.value = ''; patI.value = ''; F.pats = []; F.rx = {}; F.newHospOk.clear(); err.textContent = '';
+    dateI.value = ''; setTime(''); hospI.value = ''; memoI.value = ''; patI.value = ''; F.pats = []; F.rx = {}; F.newHospOk.clear(); err.textContent = '';
     $('#editBar', wrap).hidden = !F.edit; btn.textContent = F.edit ? '고친 내용 저장' : '미정 일정으로 저장';
     drawCat(); drawPatChips(); drawHospPick();
   }
@@ -366,7 +381,7 @@ function renderForm() {
     $('#justBox', wrap).hidden = true;
     F.edit = r; resetForm();
     const pm = patsMemo(r);
-    F.cat = r.category; dateI.value = r.date; hospI.value = r.hospital || ''; memoI.value = pm.memo; F.pats = pm.pats.slice();
+    F.cat = r.category; dateI.value = r.date; setTime(r.time || 'none'); hospI.value = r.hospital || ''; memoI.value = pm.memo; F.pats = pm.pats.slice();
     if (r.category === '처방전') { const t = String(r.rxType || '').split(','); F.pats.forEach((n, i) => { F.rx[n] = (t[i] || '').trim(); }); }
     drawCat(); drawPatChips(); drawHospPick();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -391,7 +406,7 @@ function renderForm() {
       if (!open) it.classList.add('off');
       $('.badge', it).textContent = r.category === '처방전' ? '처' : '기';
       const pm = patsMemo(r);
-      $('.l1', it).textContent = [md(r.date), r.hospital, (pm.rx || pm.pats).join(', ')].filter(Boolean).join(' · ');
+      $('.l1', it).textContent = [md(r.date) + (r.time ? ' ' + tmLabel(r.time) : ''), r.hospital, (pm.rx || pm.pats).join(', ')].filter(Boolean).join(' · ');
       const tag = h('<span class="tag"></span>');
       tag.textContent = r.status === '완료' ? '완료' : r.author === NOBODY ? '🩶 미정' : `${r.author} 맡음`;
       $('.l1', it).append(tag);
@@ -401,7 +416,7 @@ function renderForm() {
       box.append(it);
     });
   }
-  drawCat(); drawHospPick(); loadList();
+  setTime(''); drawCat(); drawHospPick(); loadList();
 }
 
 /* ---------- 시작 ---------- */
