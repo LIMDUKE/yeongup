@@ -113,7 +113,7 @@ main{padding:14px;max-width:1200px;margin:0 auto}
 .st-예정{background:#fff;border:1.5px dashed #7c8aa5;color:#4a5670}
 .st-완료{background:#e6f7ef;color:#127a52}
 .st-미처리{background:#ffe9ea;color:#c22d36}
-.st-연기,.st-보류{background:#eee;color:#777}
+.st-연기,.st-보류,.st-삭제{background:#eee;color:#777}
 .stbar{display:block;font-size:15px;padding:10px 12px;border-radius:10px;margin:10px 0 0;font-weight:600}
 .stbar.st-예정{border-width:1.5px}
 .rc.planned{background:#fff;border-style:dashed;border-width:1.5px 1.5px 1.5px 5px;border-color:#d5dbe7}
@@ -184,6 +184,7 @@ span.tmchip{display:inline-block}
 @media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
 .rc.mini{padding:7px 10px;opacity:.85}.rc.mini .mtx{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.rc.mini.del .mw,.rc.mini.del .tm{text-decoration:line-through}.rc.mini.del .mtx{white-space:normal}.rc.mini .dl{font-size:13px;color:#666;margin-top:2px}
 .rc.mini .mw{color:#333;font-weight:600;margin-left:4px}.rc.mini .m1{display:inline-block;min-width:20px;text-align:center;padding:0 3px;margin-left:3px;border-radius:5px;font-size:13px;font-weight:800}.rc.mini .tm{margin-right:4px}
 .rpnav{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 6px}.rpnav b{font-size:17px;min-width:150px;text-align:center}
 .rpdet{display:flex;align-items:center;gap:8px;justify-content:center;font-size:15px;margin:2px 0}.rpdet input{width:18px;height:18px;margin:0}
@@ -223,7 +224,7 @@ span.tmchip{display:inline-block}
 .stbar2 .stl{font-size:16px}.stbar2 .sth{font-size:13px;font-weight:500;opacity:.85}.stbar2 .sp{flex:1}
 .stbar2.st-예정{background:#f6f7fb;border:1.5px dashed #9aa6bf;color:#3e4a63}
 .stbar2.st-완료{background:#e6f7ef;color:#127a52}.stbar2.st-미처리{background:#ffe9ea;color:#c22d36}
-.stbar2.st-연기,.stbar2.st-보류{background:#eee;color:#666}.stbar2.st-일정{background:#f3ecfd;color:#6b2fb3}
+.stbar2.st-연기,.stbar2.st-보류,.stbar2.st-삭제{background:#eee;color:#666}.stbar2.st-일정{background:#f3ecfd;color:#6b2fb3}
 .sbtn{min-height:40px !important;padding:4px 12px !important;font-size:15px;border-radius:10px;background:#fff;font-weight:700}
 .sbtn.done{border:2px dashed #19a979;color:#127a52}.sbtn.done.on{background:#19a979;color:#fff;border-style:solid}
 .sbtn.ok{border:1.5px solid #8fd4b4;color:#127a52}
@@ -357,7 +358,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
   records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','담당자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
-    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간'],['writer','작성자']] },
+    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간'],['writer','작성자'],['delBy','삭제자'],['delAt','삭제일시'],['delWhy','삭제이유']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시'],
     ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진'],['delivItemDocs','아이템별서류']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
@@ -377,7 +378,7 @@ var TABLES = {
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 16; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 17; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -407,9 +408,12 @@ function makeCore(rawStore, env) {
   function parseJ(s) { try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function isSales(cat) { return cat !== '처방전' && cat !== '납품' && cat !== '일정' && cat !== '샘플' && cat !== '기타'; }
   function toRecord(r) {
-    return { id: r.id, date: r.date, category: r.category || '영업', products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
+    var gone = r.deleted === 'Y'; /* 삭제한 기록: 상태를 '삭제'로 보내고 누가·언제·왜를 같이 */
+    var o = { id: r.id, date: r.date, category: r.category || '영업', products: splitList(r.products), author: r.author, hospital: r.hospital, dept: r.dept,
       professor: r.professor, patient: r.patient, rxType: r.rxType, plan: r.plan, content: r.content, photos: parseJ(r.photos),
       status: r.status || '완료', todoId: r.todoId, writer: r.writer || r.author, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, attendees: splitList(r.attendees), spec: splitList(r.spec), time: r.time, created: r.created, updated: r.updated };
+    if (gone) { o.status = '삭제'; o.delBy = r.delBy; o.delAt = r.delAt; o.delWhy = r.delWhy; }
+    return o;
   }
   function toTodo(t) {
     return { id: t.id, title: t.title, category: t.category || '영업', products: splitList(t.products), hospital: t.hospital, dept: t.dept, professor: t.professor,
@@ -506,7 +510,11 @@ function makeCore(rawStore, env) {
   /* ---------- 일정(기록) ---------- */
   H.listRecords = function (b) {
     var from = clean(b.from), to = clean(b.to);
-    return store.all('records').filter(function (r) { return r.deleted !== 'Y' && r.date <= to && (r.endDate || r.date) >= from; }).map(toRecord);
+    /* del: 1 = 삭제한 기록도 같이(취소선용), 'only' = 삭제한 기록만. 삭제일시가 없는 예전 삭제는 보내지 않음 */
+    return store.all('records').filter(function (r) {
+      if (r.deleted === 'Y' ? !(b.del && r.delAt) : b.del === 'only') return false;
+      return r.date <= to && (r.endDate || r.date) >= from;
+    }).map(toRecord);
   };
   H.saveRecord = function (b, me) {
     var r = b.record || {};
@@ -547,12 +555,22 @@ function makeCore(rawStore, env) {
     var cur = findRecord(clean(b.id));
     if (!cur) throw err('기록을 찾을 수 없습니다');
     canEdit(cur, me);
-    store.put('records', cur._row, { deleted: 'Y', updated: env.now() });
+    var d = { deleted: 'Y', delBy: me.id, delAt: env.now(), delWhy: clean(b.why), updated: env.now() };
+    store.put('records', cur._row, d);
     if (cur.todoId) {
       var t = findTodo(cur.todoId);
       if (t && t.recordId === cur.id) store.put('todos', t._row, { assignee: '', recordId: '', status: '대기', doneAt: '', updated: env.now(), log: addLog(t, me.id + ' 일정 삭제 → 할 일로 되돌림') });
     }
-    return true;
+    for (var k in d) cur[k] = d[k];
+    return toRecord(cur);
+  };
+  /* 삭제한 일정 되살리기 */
+  H.restoreRecord = function (b, me) {
+    var id = clean(b.id), cur = find('records', function (r) { return r.id === id && r.deleted === 'Y'; });
+    if (!cur) throw err('삭제한 기록을 찾을 수 없습니다 (이미 되살렸을 수 있음)');
+    canEdit(cur, me);
+    store.put('records', cur._row, { deleted: '', delBy: '', delAt: '', delWhy: '', updated: env.now() });
+    return toRecord(findRecord(id));
   };
   /* 못 간 일정: 날짜 옮기기 (원래 날짜에는 '연기'로 흔적을 남김) */
   H.postponeRecord = function (b, me) {
@@ -1090,7 +1108,7 @@ function makeCore(rawStore, env) {
   };
 
   var PUBLIC = { login: 1, pushStock: 1 };
-  var WRITE = { pushStock: 1, ackAlerts: 1, changePassword: 1, saveRecord: 1, deleteRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
+  var WRITE = { pushStock: 1, ackAlerts: 1, changePassword: 1, saveRecord: 1, deleteRecord: 1, restoreRecord: 1, postponeRecord: 1, holdRecord: 1, uploadPhoto: 1, deletePhoto: 1,
     saveTodo: 1, deleteTodo: 1, takeTodo: 1, uploadTodoPhoto: 1, deleteTodoPhoto: 1, saveHospital: 1, uploadHospitalPhoto: 1, updateHospitalPhoto: 1,
     deleteHospital: 1, mergeHospital: 1, saveProfessor: 1, deleteProfessor: 1, savePatient: 1, deletePatient: 1, addUser: 1, resetPassword: 1, setActive: 1, deleteUser: 1, renameUser: 1,
     addProduct: 1, deleteProduct: 1, addHoliday: 1, deleteHoliday: 1, addCategory: 1, deleteCategory: 1 };
@@ -1308,7 +1326,7 @@ function renderLogin() {
     const btn = $('button', box); btn.disabled = true; btn.textContent = '확인 중…';
     try {
       const [s, e] = rangeOf();
-      const d = await api('login', { id: $('#lid', box).value, pw: $('#lpw', box).value, from: ymd(s), to: ymd(e) });
+      const d = await api('login', { id: $('#lid', box).value, pw: $('#lpw', box).value, from: ymd(s), to: ymd(e), del: 1 });
       S.token = d.token; S.user = d.user;
       try { localStorage.setItem('yj_token', d.token); localStorage.setItem('yj_last', d.user.id); } catch (e) {}
       applyBoot(d, rangeKey(s, e)); renderShell(); checkNotices();
@@ -1367,10 +1385,15 @@ const spanTxt = r => r.endDate && r.endDate > r.date ? `${r.date.slice(5).replac
 const CAT_CLS = { '영업': 'c1', '처방전': 'c2', '납품': 'c3', '일정': 'c5', '샘플': 'c6', '기타': 'c7' };
 const catTag = c => `<span class="cat ${CAT_CLS[c] || 'c4'}">${esc(c || '영업')}</span>`;
 const today = () => ymd(new Date());
-const stOf = r => r.category === '일정' || r.status === '일정' ? '일정' : (r.status === '예정' && r.date < today()) ? '미처리' : (r.status || '완료');
-const ST_LABEL = { '예정': '예정', '완료': '✓ 완료', '미처리': '⚠ 미처리', '연기': '연기', '보류': '보류', '일정': '📌 일정' };
+const stOf = r => r.status === '삭제' ? '삭제' : r.category === '일정' || r.status === '일정' ? '일정' : (r.status === '예정' && r.date < today()) ? '미처리' : (r.status || '완료');
+const ST_LABEL = { '예정': '예정', '완료': '✓ 완료', '미처리': '⚠ 미처리', '연기': '연기', '보류': '보류', '일정': '📌 일정', '삭제': '🗑 삭제' };
 const stTag = r => { const s = stOf(r); return `<span class="st-${s}">${ST_LABEL[s]}${s === '연기' && r.movedTo ? ' → ' + esc(r.movedTo.slice(5).replace('-', '/')) : ''}</span>`; };
-const gone = r => r.status === '연기' || r.status === '보류';
+const isDel = r => r.status === '삭제';
+const gone = r => r.status === '연기' || r.status === '보류' || isDel(r);
+/* 삭제한 사람·시각·이유: "환자 취소 · 12/28 10:05 사무실이 삭제" */
+const delTxt = r => `${r.delWhy ? r.delWhy + ' · ' : ''}${String(r.delAt || '').slice(5, 16).replace('-', '/')} ${r.delBy || ''} 삭제`;
+const goneTxt = r => isDel(r) ? '🗑 ' + delTxt(r) : `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 담당 미정'} · 사유: ${r.moveReason || '-'}`;
+const DEL_WHY = ['환자 취소', '잘못 입력', '중복', '기타'];
 const ini = name => `[${String(name || '?').charAt(0)}]`;
 const rxPairs = r => { const ns = String(r.patient || '').split(',').map(x => x.trim()).filter(Boolean), rs = String(r.rxType || '').split(',').map(x => x.trim()); return ns.length ? '🧑 ' + ns.map((n, i) => n + (rs[i] || (ns.length === 1 ? rs[0] : '') ? '(' + (rs[i] || rs[0]) + ')' : '')).join(', ') : ''; };
 const whoLine = r => r.category === '기타' ? String(r.content || '').split('\n')[0] : r.category === '일정' ? [r.title, r.place && '📍 ' + r.place, r.dept, spanTxt(r), (r.attendees || []).length && '👥 ' + r.attendees.join(', ')].filter(Boolean).join(' / ') : r.category === '샘플' ? [r.hospital, r.dept, (r.spec || []).length && '규격 ' + r.spec.join(', ')].filter(Boolean).join(' / ') : r.category === '처방전'
@@ -1436,8 +1459,9 @@ function move(n) {
   S.cur = S.view === 'month' ? new Date(c.getFullYear(), c.getMonth() + n, 1) : S.view === 'week' ? addD(c, 7 * n) : new Date(c.getFullYear() + n, 0, 1);
   renderCal();
 }
-/* 달력·그날 목록에서는 다른 날로 옮긴(연기)·보류한 원래 일정은 숨김 — 새 날짜/담당 미정 쪽에만 보임 (히스토리에는 사유와 함께 남음) */
-const byDate = () => { const m = {}; S.recs.forEach(r => { if (gone(r)) return; let d = pd(r.date); const end = r.endDate && r.endDate > r.date ? r.endDate : r.date; for (let i = 0; i < 62; i++) { const k = ymd(d); (m[k] = m[k] || []).push(r); if (k >= end) break; d = addD(d, 1); } }); Object.values(m).forEach(a => a.sort((x, y) => (gone(x) - gone(y)) || (x.time || '99').localeCompare(y.time || '99') || (x.created < y.created ? -1 : 1))); return m; };
+/* 달력·그날 목록에서는 다른 날로 옮긴(연기)·보류한 원래 일정은 숨김 — 새 날짜/담당 미정 쪽에만 보임 (히스토리에는 사유와 함께 남음).
+   삭제한 일정은 담당자가 있던 것만 취소선으로 보임 */
+const byDate = () => { const m = {}; S.recs.forEach(r => { if (gone(r) && !(isDel(r) && r.author !== '미정')) return; let d = pd(r.date); const end = r.endDate && r.endDate > r.date ? r.endDate : r.date; for (let i = 0; i < 62; i++) { const k = ymd(d); (m[k] = m[k] || []).push(r); if (k >= end) break; d = addD(d, 1); } }); Object.values(m).forEach(a => a.sort((x, y) => (gone(x) - gone(y)) || (x.time || '99').localeCompare(y.time || '99') || (x.created < y.created ? -1 : 1))); return m; };
 let calSeq = 0;
 S.cache = {}; S.fresh = {};
 const rangeKey = (s, e) => ymd(s) + '_' + ymd(e);
@@ -1458,7 +1482,7 @@ function prefetch() {
   [-1, 1].forEach(n => {
     const f = new Date(S.cur.getFullYear(), S.cur.getMonth() + n, 1), s = addD(f, -f.getDay()), e = addD(s, 41), k = rangeKey(s, e);
     if (S.cache[k] && Date.now() - (S.fresh[k] || 0) < 60000) return;
-    api('listRecords', { from: ymd(s), to: ymd(e) }).then(r => { S.cache[k] = r; S.fresh[k] = Date.now(); }).catch(() => {});
+    api('listRecords', { from: ymd(s), to: ymd(e), del: 1 }).then(r => { S.cache[k] = r; S.fresh[k] = Date.now(); }).catch(() => {});
   });
 }
 function invalidate() { S.fresh = {}; }
@@ -1500,7 +1524,7 @@ async function renderCal() {
   else { S.recs = []; draw(); box.prepend(h('<div class="muted" id="ld" style="text-align:center;padding:4px">⏳ 불러오는 중…</div>')); }
   if (S.cache[k] && Date.now() - (S.fresh[k] || 0) < 15000) { prefetch(); return; }
   try {
-    const [recs, todos] = await Promise.all([api('listRecords', { from: ymd(s), to: ymd(e) }), api('listTodos').catch(() => null)]);
+    const [recs, todos] = await Promise.all([api('listRecords', { from: ymd(s), to: ymd(e), del: 1 }), api('listTodos').catch(() => null)]);
     if (seq !== calSeq) return;
     if (todos && JSON.stringify(todos) !== JSON.stringify(S.todos)) { S.todos = todos; drawTodos(); }
     const changed = JSON.stringify(recs) !== JSON.stringify(S.cache[k]);
@@ -1562,7 +1586,7 @@ function monthView() {
     const c = h(`<div class="cell${d.getMonth() !== mon ? ' out' : ''}${k === td ? ' today' : ''}${hol ? ' holi' : ''}${k === S.sel ? ' sel' : ''}"><div class="dtop"><span class="dn ${dayCls(d, k)}">${d.getDate()}</span>${hol ? `<span class="hol">${esc(hol)}</span>` : ''}</div></div>`);
     /* 여러 날 일정은 칸 아래쪽 띠로: 첫날·마지막 날은 굵게(글씨), 사이는 얇은 줄 */
     const isSpan = r => isEv(r.category) && r.endDate && r.endDate > r.date;
-    const spans = list.filter(isSpan).sort((x, y) => x.date.localeCompare(y.date) || (x.created < y.created ? -1 : 1));
+    const spans = list.filter(r => isSpan(r) && !gone(r)).sort((x, y) => x.date.localeCompare(y.date) || (x.created < y.created ? -1 : 1));
     const one = list.filter(r => !isSpan(r));
     if (dot) {
       if (one.length) {
@@ -1609,8 +1633,8 @@ function monthView() {
     g.append(c);
   }
   const hol = holidayOf(S.sel), list = m[S.sel] || [];
-  const nPlan = list.filter(r => r.status === '예정').length, nDone = list.filter(r => stOf(r) === '완료').length;
-  const panel = h(`<div class="dpanel"><div class="dph"><div><b>${esc(fmtD(S.sel))}</b>${hol ? ` <span class="hol" style="font-size:14px">${esc(hol)}</span>` : ''}<div class="muted">${list.length ? `예정 ${nPlan} · 완료 ${nDone}${list.length - nPlan - nDone ? ' · 연기·보류 ' + (list.length - nPlan - nDone) : ''}` : '기록 없음'}</div></div><span class="sp"></span><button class="btn-sm rpbtn" type="button">📋 보고서</button><button class="btn-pri">＋ 일정 쓰기</button></div><div class="dpl"></div></div>`);
+  const nPlan = list.filter(r => r.status === '예정').length, nDone = list.filter(r => stOf(r) === '완료').length, nDel = list.filter(isDel).length;
+  const panel = h(`<div class="dpanel"><div class="dph"><div><b>${esc(fmtD(S.sel))}</b>${hol ? ` <span class="hol" style="font-size:14px">${esc(hol)}</span>` : ''}<div class="muted">${list.length ? `예정 ${nPlan} · 완료 ${nDone}${nDel ? ' · 삭제 ' + nDel : ''}${list.length - nPlan - nDone - nDel ? ' · 일정 ' + (list.length - nPlan - nDone - nDel) : ''}` : '기록 없음'}</div></div><span class="sp"></span><button class="btn-sm rpbtn" type="button">📋 보고서</button><button class="btn-pri">＋ 일정 쓰기</button></div><div class="dpl"></div></div>`);
   $('.btn-pri', panel).onclick = () => openRecord({ date: S.sel });
   $('.rpbtn', panel).onclick = () => openReport(today());  /* 보고서는 항상 오늘 기준 (창 안에서 ◀ ▶로 날짜 변경) */
   if (!list.length) $('.dpl', panel).append(h('<div class="empty" style="padding:18px 0">이 날의 일정이 없습니다<br><span class="muted">내일 할 일을 미리 적어 두면 "예정"으로 표시돼요</span></div>'));
@@ -1721,7 +1745,7 @@ function drawDayGroups(box, list) {
   keys.forEach(k => {
     const rs = groups[k], open = isOpen(k), span = k === '\u0000span';
     const nP = rs.filter(r => r.status === '예정').length, nD = rs.filter(r => stOf(r) === '완료').length;
-    const hd = h(`<button type="button" class="ghead${open ? ' open' : ''}"><span class="arr">${open ? '▾' : '▸'}</span>${span ? '<span class="cat c5">📌 여러 날 일정</span>' : `<span class="ini" style="background:${colorOf(k)}">${esc(ini(k))}</span><b>${esc(k)}</b>`}<span class="gcnt">${rs.length}건</span><span class="muted">${span ? '' : `예정 ${nP} · 완료 ${nD}`}</span></button>`);
+    const hd = h(`<button type="button" class="ghead${open ? ' open' : ''}"><span class="arr">${open ? '▾' : '▸'}</span>${span ? '<span class="cat c5">📌 여러 날 일정</span>' : `<span class="ini" style="background:${colorOf(k)}">${esc(ini(k))}</span><b>${esc(k)}</b>`}<span class="gcnt">${rs.filter(r => !isDel(r)).length}건</span><span class="muted">${span ? '' : `예정 ${nP} · 완료 ${nD}${rs.some(isDel) ? ' · 삭제 ' + rs.filter(isDel).length : ''}`}</span></button>`);
     hd.style.borderLeftColor = span ? '#8b5cf6' : colorOf(k);
     hd.onclick = () => { S.grpOpen[k] = !open; save(); drawDayGroups(box, list); };
     box.append(hd);
@@ -1735,9 +1759,10 @@ function recCard(r, showDate, after) {
     const c = h(`<div class="rc mini${gone(r) ? ' gone' : ''}"><span class="mtx"></span></div>`);
     c.style.borderLeftColor = colorOf(r.author);
     /* 상태·대분류는 한 글자로 (완·연·보 / 영·납·처·샘·일) — 품목·병원명이 잘 보이게 */
-    const s1 = st === '완료' ? '완' : r.status === '연기' ? '연' : '보', c1 = String(r.category || '영업').charAt(0);
+    const s1 = isDel(r) ? '삭' : st === '완료' ? '완' : r.status === '연기' ? '연' : '보', c1 = String(r.category || '영업').charAt(0);
     $('.mtx', c).innerHTML = `${r.time ? `<span class="tm">${esc(tmShort(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span><span class="m1 st-${st}">${s1}</span><span class="m1 cat ${CAT_CLS[r.category] || 'c4'}">${esc(c1)}</span><span class="mw"></span>`;
-    $('.mw', c).textContent = [(r.products || []).join(' '), whoLine(r)].filter(Boolean).join(' · ');
+    $('.mw', c).textContent = [(r.products || []).join(' '), whoLine(r) || first(r.content) || r.title].filter(Boolean).join(' · ');
+    if (isDel(r)) { c.classList.add('del'); c.append(Object.assign(h('<div class="dl"></div>'), { textContent: goneTxt(r) })); }
     c.onclick = () => openRecord(r, after);
     return c;
   }
@@ -1746,7 +1771,7 @@ function recCard(r, showDate, after) {
   $('.l1', c).innerHTML = `${showDate ? `<span class="tag">${esc(fmtD(r.date))}</span>` : ''}${r.time ? `<span class="tm">🕘 ${esc(tmLabel(r.time))}</span>` : ''}<span class="ini" style="background:${colorOf(r.author)}">${esc(ini(r.author))}</span>${catTag(r.category)}${stTag(r)} ${(r.products || []).map(p => `<b class="prd">${esc(p)}</b>`).join(' ')}${r.photos.length ? ' <span class="muted">📷' + r.photos.length + '</span>' : ''}`;
   $('.l3', c).textContent = isEtc(r.category) ? '' : (whoLine(r) || '(병원 미입력)');
   const l2 = $('.l2', c);
-  if (gone(r)) l2.textContent = `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 담당 미정'} · 사유: ${r.moveReason || '-'}`;
+  if (gone(r)) l2.textContent = goneTxt(r);
   else if (isSales(r.category)) l2.textContent = r.content ? r.content : (r.plan ? '📝 ' + r.plan : '');
   else l2.textContent = r.content || r.plan || '';
   c.onclick = () => openRecord(r, after);
@@ -2081,19 +2106,19 @@ function openRecord(rec, after) {
     <label class="f">사진</label><div class="photos" id="phs"></div>
     <p class="muted" style="margin-top:14px">담당: <b>${esc(cur.author)}</b>${cur.writer && cur.writer !== cur.author ? ' · 쓴 사람: ' + esc(cur.writer) : ''}${cur.updated ? ' · 마지막 수정 ' + esc(cur.updated.slice(0, 16)) : ''}</p>
   </div>`);
-  const foot = h(`<div class="mf"><span class="st"></span>${cur.id && (cur.author === S.user.id || isMaster()) ? '<button class="btn-red btn-sm" id="del">삭제</button>' : ''}<button class="btn-pri" id="ok">${editable ? '저장하고 닫기' : '닫기'}</button></div>`);
+  const foot = h(`<div class="mf"><span class="st"></span>${isDel(cur) ? (cur.author === S.user.id || cur.writer === S.user.id || cur.author === '미정' || isMaster() ? '<button class="btn-sm" id="undel">↩ 되살리기</button>' : '') : cur.id && (cur.author === S.user.id || isMaster()) ? '<button class="btn-red btn-sm" id="del">삭제</button>' : ''}<button class="btn-pri" id="ok">${editable ? '저장하고 닫기' : '닫기'}</button></div>`);
   const F = n => $(`[name=${n}]`, body);
   F('date').value = cur.date; F('endDate').value = cur.endDate || ''; F('plan').value = cur.plan || ''; F('content').value = isSales(cur.category) ? (cur.content || '') : '';
   F('memo').value = isSales(cur.category) ? '' : (cur.content || cur.plan || '');
   if (!editable) { ['date', 'plan', 'content', 'memo'].forEach(n => F(n).readOnly = true); F('date').disabled = true; F('endDate').disabled = true; }
   const st = $('.st', foot);
   const setSt = (t, cls) => { st.textContent = t; st.className = 'st ' + (cls || ''); };
-  setSt(editable ? (cur.id ? '입력하면 자동으로 저장됩니다' : '입력을 시작하면 자동 저장됩니다') : locked ? '연기·보류된 일정이라 읽기만 가능합니다' : '다른 사람의 일정이라 읽기만 가능합니다');
+  setSt(editable ? (cur.id ? '입력하면 자동으로 저장됩니다' : '입력을 시작하면 자동 저장됩니다') : isDel(cur) ? '삭제한 일정이라 읽기만 가능합니다' : locked ? '연기·보류된 일정이라 읽기만 가능합니다' : '다른 사람의 일정이라 읽기만 가능합니다');
 
   /* 맨 위 상태 줄: 상태 + [완료] [날짜 옮기기] [보류] — 아래로 내려도 위에 붙어 있음 */
   function drawStatus() {
     const sb = $('#stBar', body); sb.innerHTML = '';
-    if (isEv(cur.category)) {
+    if (isEv(cur.category) && !isDel(cur)) {
       const ed = F('endDate').value, sd = F('date').value;
       sb.append(h(`<div class="stbar2 st-일정"><span class="stl">📌 일정</span><span class="sth">${ed && ed > sd ? esc(spanTxt({ date: sd, endDate: ed })) : '하루 일정'}${ed && ed <= sd ? ' <b style="color:var(--red)">종료일이 시작일보다 빨라요</b>' : ''}</span></div>`));
       return;
@@ -2101,7 +2126,7 @@ function openRecord(rec, after) {
     const s = cur.id ? stOf(cur) : (isSales(cur.category) ? (F('content').value.trim() ? '완료' : '예정') : (cur.done ? '완료' : '예정'));
     const bar = h(`<div class="stbar2 st-${s}"><span class="stl">${ST_LABEL[s]}</span><span class="sth"></span><span class="sp"></span></div>`);
     const hint = $('.sth', bar);
-    if (locked) hint.textContent = `${cur.status === '연기' ? '📅 ' + (cur.movedTo || '') + '로 옮김' : '보류 → 담당 미정으로 보냄'} · 사유: ${cur.moveReason || '-'}`;
+    if (locked) hint.textContent = goneTxt(cur).replace(/^🗑 /, '');
     else if (s === '미처리') hint.textContent = '날짜가 지났어요';
     else if (s === '예정' && isSales(cur.category)) hint.textContent = '결과를 적으면 자동 완료';
     if (editable && !locked) {
@@ -2248,11 +2273,23 @@ function openRecord(rec, after) {
   drawPhotos();
 
   async function doDelete() {
-    if (!confirm('이 일정을 삭제할까요?\n(관리자는 구글 시트에서 복구할 수 있습니다)')) return;
+    const why = await askWhy(); if (!why) return;
     clearTimeout(timer); dirty = false;
-    try { await api('deleteRecord', { id: cur.id }); S.recs = S.recs.filter(x => x.id !== cur.id); invalidate(); if (cur.todoId) refreshTodos(); toast('삭제되었습니다'); m.close(true); finish(); } catch (e) { toast(e.message); }
+    try { const dr = await api('deleteRecord', { id: cur.id, why }); if (dr && dr.id) upsertLocal(dr); else S.recs = S.recs.filter(x => x.id !== cur.id); invalidate(); if (cur.todoId) refreshTodos(); toast('삭제되었습니다'); m.close(true); finish(); } catch (e) { toast(e.message); }
+  }
+  /* 삭제 이유 고르기 (닫으면 삭제 안 함) */
+  function askWhy() {
+    return new Promise(ok => {
+      const b = h('<div><p style="margin-top:0">왜 지우나요? 누르면 바로 삭제돼요.</p><div class="pick" id="wy"></div><p class="muted">지운 일정은 달력에 <s>취소선</s>으로 남고, 열어서 되살릴 수 있어요. (담당 미정은 달력에서 사라져요)</p></div>');
+      const w = modal({ title: '🗑 일정 삭제', body: b, onClose: () => { ok(''); } });
+      DEL_WHY.forEach(n => { const x = h('<button type="button"></button>'); x.textContent = n; x.onclick = () => { ok(n); w.close(true); }; $('#wy', b).append(x); });
+    });
   }
   const delBtn = $('#del', foot); if (delBtn) delBtn.onclick = doDelete;
+  const unBtn = $('#undel', foot); if (unBtn) unBtn.onclick = async () => {
+    if (!confirm('이 일정을 되살릴까요?')) return;
+    try { upsertLocal(await api('restoreRecord', { id: cur.id })); toast('되살렸습니다'); m.close(true); finish(); } catch (e) { toast(e.message); }
+  };
   let finished = false;
   const finish = () => { if (finished) return; finished = true; if (after) after(); if (S.tab === 'cal') redrawCal(); if (S.tab === 'hist') runHist(); };
   const m = modal({
@@ -2852,7 +2889,7 @@ const countBy = (arr, fn) => { const m = {}; arr.forEach(x => [].concat(fn(x)).f
 function histItem(r, after) {
   const c = h(`<div class="hi${gone(r) ? ' gone' : ''}"><div class="hd"><b>${esc(fmtS(r.date))}</b>${r.time ? `<span class="tm">${esc(tmLabel(r.time))}</span>` : ''}<span class="who2"></span>${catTag(r.category)}${stTag(r)}${(r.products || []).map(p => `<span class="tag">${esc(p)}</span>`).join('')}${r.rxType ? `<span class="tag">${esc(r.rxType)}</span>` : ''}${(r.spec || []).map(x => `<span class="tag">${esc(x)}</span>`).join('')}${r.photos.length ? `<span class="muted">📷${r.photos.length}</span>` : ''}</div></div>`);
   const w = $('.who2', c); w.textContent = ini(r.author) + ' ' + r.author; w.style.background = colorOf(r.author);
-  if (gone(r)) c.append(Object.assign(h('<div class="hc muted"></div>'), { textContent: `${r.status === '연기' ? '📅 ' + (r.movedTo || '') + '로 옮김' : '⏸ 보류 → 담당 미정'} · 사유: ${r.moveReason || '-'}` }));
+  if (gone(r)) c.append(Object.assign(h('<div class="hc muted"></div>'), { textContent: goneTxt(r) }));
   if (r.plan) c.append(Object.assign(h('<div class="hc pl1"></div>'), { textContent: '📝 ' + r.plan }));
   if (r.content) c.append(Object.assign(h('<div class="hc"></div>'), { textContent: (isSales(r.category) ? '✅ ' : '') + r.content }));
   if (!r.plan && !r.content && !gone(r)) c.append(h('<div class="hc muted">(내용 없음)</div>'));
@@ -3329,8 +3366,9 @@ const GUIDE = [
     d: '예정 일정을 열면 맨 위 상태 줄에 두 버튼이 있어요. 원래 날짜에는 흔적(회색 줄)이 남아요.',
     pic: () => `<div class="gp-stbar"><b>예정</b><span class="sp"></span><span class="gp-btn g">☐ 완료</span><span class="gp-btn">📅 날짜 옮기기 ${nb(1)}</span><span class="gp-btn">⏸ 보류 ${nb(2)}</span></div>
       <div class="gp-l">사유 ${nb(3)}</div><div class="gp-chips"><span class="on">급한 일정</span><span>교수 부재·휴진</span><span>병원 사정</span><span>기타</span></div>
-      <div class="gp-card gone">[임] 영업 연기 → 12/09<br><small>원래 날짜에 이렇게 남아요</small></div>`,
-    steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜와 <b>시간</b>을 고르면 계획 내용이 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → 오늘 날짜의 <b>🙋 담당 미정</b>으로 올라가요. 본인이나 다른 직원이 <b>내가 맡기</b>로 가져가면 돼요', '<b>사유</b>를 버튼으로 골라 주세요. 원래 날짜의 달력·목록에서는 <b>사라지고</b> 새 날짜(보류는 담당 미정)에만 보여요. 기록은 히스토리에 "연기 몇 회"·사유로만 남아요'] },
+      <div class="gp-card gone">[임] 영업 연기 → 12/09<br><small>원래 날짜에 이렇게 남아요</small></div>
+      <div class="gp-card gone">[임] 처 12/30 서울대 · 홍길동<br><small>🗑 환자 취소 · 12/28 10:05 사무실 삭제</small></div>`,
+    steps: ['다시 갈 날짜를 알면 <b>날짜 옮기기</b> → 새 날짜와 <b>시간</b>을 고르면 계획 내용이 그대로 옮겨져요', '언제 갈지 모르면 <b>보류</b> → 오늘 날짜의 <b>🙋 담당 미정</b>으로 올라가요. 본인이나 다른 직원이 <b>내가 맡기</b>로 가져가면 돼요', '<b>사유</b>를 버튼으로 골라 주세요. 원래 날짜의 달력·목록에서는 <b>사라지고</b> 새 날짜(보류는 담당 미정)에만 보여요. 기록은 히스토리에 "연기 몇 회"·사유로만 남아요', '<b>취소된 일정</b>은 일정 창 아래 <b>[삭제]</b> → 이유(환자 취소·잘못 입력·중복·기타) 고르기. 달력에 <s>취소선</s>으로 누가·언제·왜 지웠는지 계속 남아요. 열어서 <b>[↩ 되살리기]</b>를 누르면 돌아와요. 보고서와 네이버웍스 캘린더에는 안 나와요'] },
   { k: 'todo', t: '👤 담당자·미정', h: '담당자 — 내가 써도 다른 사람에게, 모르면 미정',
     d: '할 일과 일정을 하나로 합쳤어요. 이제 모든 입력은 <b>＋ 일정 쓰기</b> 하나로 해요. 쓸 때 <b>담당자</b>를 고르고, 누가 할지 모르면 <b>미정</b>으로 두면 돼요.',
     pic: () => `<div class="gp-ph">＋ 일정 쓰기<span class="gp-x">×</span></div>
@@ -3339,7 +3377,7 @@ const GUIDE = [
       <div class="gp-todo" style="margin-top:10px"><div class="gp-th">▾ 🙋 담당 미정 <span class="muted">2건</span> ${nb(2)}</div>
       <div class="gp-ti"><b>12/9(수)</b> <span class="gp-tag">처</span> <small>경희대병원 / 비뇨의학과 / 🧑 박민순(재등록)</small> <span class="gp-btn">🙋 맡기 ${nb(3)}</span></div><div class="gp-ti"><b>12/10(목)</b> <span class="gp-tag">영</span> <small>길병원 · 카탈로그 전달</small> <span class="gp-btn">🙋 맡기</span></div></div>`,
     steps: ['일정을 쓸 때 <b>👤 담당자</b>를 골라요. 기본은 나, <b>다른 직원</b>을 고르면 그 사람 달력에 들어가고 그 사람이 들어올 때 <b>"담당자로 지정됨"</b> 알림이 한 번 떠요. 누가 할지 모르면 <b>🙋 미정</b>', '담당자가 <b>미정</b>인 일정은 달력에 회색 <b>[미]</b>로 보이고, 휴대폰은 맨 아래 · PC는 오른쪽 위 <b>🙋 담당 미정</b> 칸에 모여요', '한 줄에 <b>날짜 · 대분류 한 글자(처·영·납…) · 병원/과/환자</b>가 나와요 (병원/과/환자는 아래 줄에 잘리지 않게). 줄을 누르면 자세히, <b>🙋 맡기</b>를 누르면 바로 내 일정이 돼요. 날짜·시간은 맡은 사람이 필요하면 고치면 돼요'],
-    tip: '사무실은 <b>미정 일정 넣기</b> 화면(같은 주소 끝을 <b>office.html</b>로)에서 날짜·시간·병원·환자만 넣으면 (시간을 모르면 <b>시간 미정</b>) 여기 <b>🙋 담당 미정</b>으로 올라와요. 저장한 뒤 <b>📅 카톡 일정 등록하기</b>(PC)를 누르면 톡캘린더 창에 내용과 웰스펙 영업방이 자동으로 채워지니 <b>[저장]</b>만 누르면 돼요. 잘못 넣은 미정 일정은 목록의 <b>삭제</b>로 지워요. 카톡에 등록한 일정이면 톡캘린더 창이 열리고 그 일정이 펼쳐지니 거기서 <b>[삭제]</b>를 한 번 더 누르면 돼요. 등록 기록이 없는 일정이면 <b>톡캘린더에서 찾아 지우기</b> 버튼이 나와요. 미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
+    tip: '사무실은 <b>미정 일정 넣기</b> 화면(같은 주소 끝을 <b>office.html</b>로)에서 날짜·시간·병원·환자만 넣으면 (시간을 모르면 <b>시간 미정</b>) 여기 <b>🙋 담당 미정</b>으로 올라와요. 저장한 뒤 <b>📅 카톡 일정 등록하기</b>(PC)를 누르면 톡캘린더 창에 내용과 웰스펙 영업방이 자동으로 채워지니 <b>[저장]</b>만 누르면 돼요. 잘못 넣었거나 취소된 일정은 목록의 <b>삭제</b>로 지워요 (영업사원이 맡은 일정도 완료 전이면 가능). 이유를 고르면 <s>취소선</s>으로 계속 남고 <b>되살리기</b>로 되돌릴 수 있어요. 카톡에 등록한 일정이면 톡캘린더 창이 열리고 그 일정이 펼쳐지니 거기서 <b>[삭제]</b>를 한 번 더 누르면 돼요. 등록 기록이 없는 일정이면 <b>톡캘린더에서 찾아 지우기</b> 버튼이 나와요. 미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
   { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
     pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>
@@ -3485,7 +3523,7 @@ function applyBoot(d, key) {
     renderShell();
   }
   try {
-    const d = await api('boot', { from: ymd(s), to: ymd(e) });
+    const d = await api('boot', { from: ymd(s), to: ymd(e), del: 1 });
     const changed = !c || JSON.stringify([c.user, c.master, c.records, c.todos]) !== JSON.stringify([d.user, d.master, d.records, d.todos]);
     S.user = d.user; applyBoot(d, key);
     if (changed && !document.querySelector('.ov')) renderShell();
