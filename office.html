@@ -172,6 +172,11 @@ function openKakaoDel(id, sig) {
   if (!KX.ver) { showKakaoHelp(true); return; }
   window.postMessage({ yj: 'kakao-delete', job: sigJob(id, sig) }, location.origin);
 }
+/* 톡캘린더에서 찾기: 확장이 있으면 그 일정을 펼쳐 주고, 없으면 검색 화면만 열기 */
+function findKakao(id, sig) {
+  if (KX.ver) openKakaoDel(id, sig);
+  else window.open('https://calendar.kakao.com/search?q=' + encodeURIComponent(sigJob(id, sig).title), '_blank');
+}
 /* 등록 기록이 없는 일정을 지웠을 때: 다른 PC에서 등록했거나 기록이 지워졌을 수 있어 직접 물어봄 */
 function askKakaoDel(r) {
   const j = kakaoJob(r), m = h(`<div class="kh"><div class="khb"><h2>삭제했어요</h2>
@@ -179,7 +184,7 @@ function askKakaoDel(r) {
     <button type="button" class="btn-kk" style="width:100%">톡캘린더에서 찾아 지우기</button>
     <button type="button" style="width:100%;margin-top:8px">카톡에는 등록 안 했어요</button></div></div>`);
   const bs = m.querySelectorAll('button');
-  bs[0].onclick = () => { m.remove(); if (KX.ver) openKakaoDel(j.id, j.sig); else window.open('https://calendar.kakao.com/search?q=' + encodeURIComponent(j.title), '_blank'); };
+  bs[0].onclick = () => { m.remove(); findKakao(j.id, j.sig); };
   bs[1].onclick = () => m.remove();
   document.body.append(m);
 }
@@ -321,6 +326,9 @@ function renderForm() {
     <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div><div id="justRel" class="editbar" hidden></div>
       <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
       <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요.</div>
+      <div id="justOld" class="leftk" style="margin:12px 0 0" hidden><b>고치기 전 일정도 카톡에 등록했었나요?</b><div class="muted" id="oldTx" style="color:var(--txt)"></div>
+        <div class="muted">톡캘린더에 남아 있으면 예전 시간으로 알림이 가요. 위에서 새로 등록한 다음 지워 주세요.</div>
+        <button type="button" class="btn-red" id="oldFind" style="width:100%;margin-top:8px">예전 일정 찾아 지우기</button></div>
       <button type="button" id="justShare" style="width:100%;margin-top:10px">📤 카톡으로 글 보내기</button></div>
     <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">완료 전까지 고치고 지울 수 있어요</span></label><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
@@ -439,13 +447,14 @@ function renderForm() {
     const editing = F.edit, time = timeI.value === 'none' ? '' : timeI.value;
     btn.disabled = true; btn.textContent = '저장 중…';
     try {
-      let record, released = '';
+      let record, released = '', old = null;   /* old: 고치기 전 카톡 일정 */
       if (editing) {
         /* 고치기 직전에 다시 확인: 그사이 영업사원이 맡아 갔으면 고치지 않음 */
         const now = (await api('listRecords', { from: editing.date, to: editing.date })).find(x => x.id === editing.id);
         if (!now) throw new Error('이 일정을 찾을 수 없어요 (삭제됐을 수 있어요)');
         if (now.author !== editing.author) { F.edit = null; resetForm(); loadList(); throw new Error(`그사이 담당자가 ${now.author}(으)로 바뀌었어요. 목록에서 [고치기]를 다시 눌러 주세요`); }
         if (now.status === '완료') { F.edit = null; resetForm(); loadList(); throw new Error('이미 완료된 일정이라 고칠 수 없어요'); }
+        old = kakaoJob(now);
         /* 담당자(author)는 보내지 않음 → 서버가 지금 담당자를 그대로 둠. 나머지 칸은 원래 값 유지 */
         record = Object.assign({}, now, { date, time, category: F.cat, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: now.status === '완료' });
         delete record.author;
@@ -470,6 +479,13 @@ function renderForm() {
       $('#justShare', wrap).onclick = () => shareKakao(shown);
       shown.id = F.just = r && r.id; $('#justKakao', wrap).hidden = $('#justKHint', wrap).hidden = !isPC || !shown.id;
       $('#justKakao', wrap).onclick = () => openKakao(shown);
+      /* 등록 기록이 있으면 '바뀜 · 다시 등록'이 처리하므로, 기록이 없을 때만 물어봄 */
+      const ask = old && isPC && !KX.saved[old.id] && old.date >= ymd(new Date()) && old.sig !== kakaoJob(shown).sig;
+      $('#justOld', wrap).hidden = !ask;
+      if (ask) {
+        $('#oldTx', wrap).textContent = `${md(old.date)} ${old.time ? tmLabel(old.time) : '시간 미정'} · ${old.title}`;
+        $('#oldFind', wrap).onclick = () => findKakao(old.id, old.sig);
+      }
       F.edit = null; resetForm(); loadList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { err.textContent = e.message; }
