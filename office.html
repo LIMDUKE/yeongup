@@ -143,6 +143,15 @@ function shareText(r) {
 }
 /* ---------- 카톡 일정 등록하기: 크롬 확장 프로그램이 톡캘린더 등록 화면을 열고 채움 ([저장]은 사람이) ---------- */
 const KAKAO_ROOM = '웰스펙 영업방';   /* 초대할 단톡방 이름 (카톡에 보이는 이름과 똑같이) */
+/* 카톡 알림 시간: 여기만 고치면 됨 (톡캘린더 목록에 있는 글자와 똑같이)
+   시간 있는 일정: 일정 시작 시간 / 5분 전 / 15분 전 / 30분 전 / 1시간 전 / 1일 전 / 2일 전 / 1주 전
+   시간 미정(하루 종일): 당일 오전 9:00 / 당일 오후 12:00 / 1일 전 오전 9:00 / 2일 전 오전 9:00 */
+const ALARM_TIME = '1일 전', ALARM_SOON = '1시간 전', ALARM_DAY = '당일 오전 9:00';
+/* 일정까지 하루도 안 남았으면 '1일 전' 알림은 이미 지나서 안 오므로 1시간 전으로 */
+function kakaoAlarm(r) {
+  if (!r.time) return ALARM_DAY;
+  return ALARM_TIME === '1일 전' && new Date(`${r.date}T${r.time}:00`) - Date.now() <= 864e5 ? ALARM_SOON : ALARM_TIME;
+}
 const KX = { on: false, ver: '', saved: {}, redraw: null };   /* ver: 지우기까지 되는 확장은 1.1부터, 예전 것은 빈칸 */
 const isPC = !matchMedia('(pointer:coarse)').matches;
 window.addEventListener('message', e => {
@@ -153,7 +162,7 @@ window.postMessage({ yj: 'kakao-hello' }, location.origin);
 function kakaoJob(r) {
   const pm = patsMemo(r), lines = pm.memo.trim() ? pm.memo.trim().split('\n') : [], rx = r.category === '처방전';
   const title = [rx ? '처방전 회수' : lines[0] || '기타', r.hospital, (pm.rx || pm.pats).join(', ')].filter(Boolean).join(' · ');
-  const job = { id: r.id, title, date: r.date, time: r.time || '', desc: (rx ? lines : lines.slice(1)).join('\n'), room: KAKAO_ROOM };
+  const job = { id: r.id, title, date: r.date, time: r.time || '', desc: (rx ? lines : lines.slice(1)).join('\n'), room: KAKAO_ROOM, alarm: kakaoAlarm(r) };
   job.sig = [job.date, job.time, job.title].join('|');
   return job;
 }
@@ -161,6 +170,10 @@ function kakaoJob(r) {
 function kakaoState(r) { const v = KX.saved[r.id]; return !v || !v.sig ? '' : v.sig === kakaoJob(r).sig ? 'ok' : 'chg'; }
 function openKakao(r) {
   if (!KX.on) { showKakaoHelp(); return; }
+  /* 1.3보다 예전 확장은 알림이 '1시간 전'으로 고정 */
+  if (!(parseFloat(KX.ver) >= 1.3)) {
+    if (!confirm("설치한 프로그램이 예전 것이라 알림이 '1시간 전'으로 들어가요.\n\n[확인] 이번만 그대로 등록\n[취소] 새것으로 바꾸는 방법 보기")) { showKakaoHelp(true); return; }
+  }
   const st = kakaoState(r);
   if (st === 'ok' && !confirm('이미 카톡에 등록한 일정이에요. 한 번 더 등록할까요?\n(모두에게 초대가 또 가요)')) return;
   if (st === 'chg' && !confirm('카톡에 등록한 뒤 바뀐 일정이에요. 새로 등록할까요?\n' + (KX.ver ? '저장한 뒤 목록 위쪽에서 예전 일정을 지울 수 있어요.' : '톡캘린더에 있는 예전 일정은 직접 지워 주세요.'))) return;
@@ -211,7 +224,7 @@ function kakaoLeft(recs, to) {
 }
 function showKakaoHelp(upd) {
   const m = h(upd ? `<div class="kh"><div class="khb"><h2>🔄 설치한 프로그램을 새것으로 바꿔 주세요</h2>
-    <p class="muted">톡캘린더에서도 지우려면 새 버전이 필요해요. 처음 한 번만 하면 돼요.</p>
+    <p class="muted">알림 시간과 톡캘린더에서 지우기가 제대로 되려면 새 버전이 필요해요. 한 번만 하면 돼요.</p>
     <ol><li><a href="kakao-ext.zip" download>새 설치 파일 받기 (kakao-ext.zip)</a> → <b>압축 풀기</b></li>
     <li>새로 푼 폴더 <b>안의 파일 4개</b>를 모두 복사해서, 전에 설치한 폴더에 <b>덮어쓰기</b></li>
     <li>크롬 주소창에 <b>chrome://extensions</b> 입력</li>
@@ -325,7 +338,7 @@ function renderForm() {
     </form>
     <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div><div id="justRel" class="editbar" hidden></div>
       <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
-      <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요.</div>
+      <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요. 알림은 <b>1일 전</b>에 가요 (하루도 안 남았으면 1시간 전, 시간 미정은 당일 오전 9시).</div>
       <div id="justOld" class="leftk" style="margin:12px 0 0" hidden><b>고치기 전 일정도 카톡에 등록했었나요?</b><div class="muted" id="oldTx" style="color:var(--txt)"></div>
         <div class="muted">톡캘린더에 남아 있으면 예전 시간으로 알림이 가요. 위에서 새로 등록한 다음 지워 주세요.</div>
         <button type="button" class="btn-red" id="oldFind" style="width:100%;margin-top:8px">예전 일정 찾아 지우기</button></div>
