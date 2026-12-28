@@ -184,6 +184,7 @@ span.tmchip{display:inline-block}
 @media (max-width:640px){.gbtn{white-space:nowrap;padding:4px 10px !important;font-size:14px}.who{white-space:nowrap;max-width:42vw;overflow:hidden;text-overflow:ellipsis}.top1{gap:6px;padding:10px}.top1 h1{font-size:19px;white-space:nowrap}}
 @media (max-width:640px){.evb{font-size:10px;height:15px;line-height:15px;padding:0 3px}.evb.mid{margin:5px -4px}.evb.st{margin-right:-4px}.evb.en{margin-left:-4px}}
 .rc.mini{padding:7px 10px;opacity:.85}.rc.mini .mtx{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.ua .bk{color:#b45309;font-size:13px;font-weight:600}
 .rc.mini.del .mw,.rc.mini.del .tm{text-decoration:line-through}.rc.mini.del .mtx{white-space:normal}.rc.mini .dl{font-size:13px;color:#666;margin-top:2px}
 .rc.mini .mw{color:#333;font-weight:600;margin-left:4px}.rc.mini .m1{display:inline-block;min-width:20px;text-align:center;padding:0 3px;margin-left:3px;border-radius:5px;font-size:13px;font-weight:800}.rc.mini .tm{margin-right:4px}
 .rpnav{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 6px}.rpnav b{font-size:17px;min-width:150px;text-align:center}
@@ -358,7 +359,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzbj0EeCqXwiCGlNLPa6PPr
 var TABLES = {
   users: { sheet: '사용자', cols: [['id','이름(아이디)'],['hash','비밀번호(암호화)'],['salt','솔트'],['role','권한'],['active','사용'],['created','생성일시']] },
   records: { sheet: '기록', cols: [['id','ID'],['date','날짜'],['products','아이템'],['author','담당자'],['hospital','병원'],['dept','진료과'],['professor','교수'],['content','결과/메모'],['photos','사진'],['created','작성일시'],['updated','수정일시'],['deleted','삭제'],['category','대분류'],
-    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간'],['writer','작성자'],['delBy','삭제자'],['delAt','삭제일시'],['delWhy','삭제이유']] },
+    ['plan','계획'],['status','상태'],['patient','환자'],['rxType','처방종류'],['todoId','할일ID'],['movedTo','옮긴날짜'],['moveReason','연기사유'],['endDate','종료일'],['place','장소'],['title','행사명'],['attendees','참석자'],['spec','규격'],['time','시간'],['writer','작성자'],['delBy','삭제자'],['delAt','삭제일시'],['delWhy','삭제이유'],['backFrom','이전담당자'],['backWas','바뀌기전'],['backAt','미정전환일시']] },
   hospitals: { sheet: '병원', cols: [['name','병원'],['site','홈페이지'],['timetable','진료시간표'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시'],
     ['delivPlace','납품장소'],['delivMemo','납품메모'],['delivMethod','납품방법'],['delivDocs','서류작성방법'],['delivPhotos','납품사진'],['delivItemDocs','아이템별서류']] },
   professors: { sheet: '교수', cols: [['id','ID'],['hospital','병원'],['dept','진료과'],['name','교수'],['link','소개링크'],['memo','메모'],['updatedBy','수정자'],['updated','수정일시']] },
@@ -378,7 +379,7 @@ var TABLES = {
 var BASE_CATS = ['영업', '납품', '처방전', '샘플', '일정', '기타'];
 var RX_ITEM = 'Wellspect';
 var OLD_RX = '웰스펙트'; /* 예전 표기 → Wellspect 로 통일 */
-var SERVER_VER = 17; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
+var SERVER_VER = 18; /* 서버 코드 버전 — 화면이 이 숫자로 최신 여부를 확인 */
 
 function makeCore(rawStore, env) {
   /* 한 번의 요청 안에서는 시트를 한 번만 읽도록 기억해 둠 (속도 개선) */
@@ -413,6 +414,7 @@ function makeCore(rawStore, env) {
       professor: r.professor, patient: r.patient, rxType: r.rxType, plan: r.plan, content: r.content, photos: parseJ(r.photos),
       status: r.status || '완료', todoId: r.todoId, writer: r.writer || r.author, movedTo: r.movedTo, moveReason: r.moveReason, endDate: r.endDate, place: r.place, title: r.title, attendees: splitList(r.attendees), spec: splitList(r.spec), time: r.time, created: r.created, updated: r.updated };
     if (gone) { o.status = '삭제'; o.delBy = r.delBy; o.delAt = r.delAt; o.delWhy = r.delWhy; }
+    if (r.backAt) { o.backFrom = r.backFrom; o.backWas = r.backWas; o.backAt = r.backAt; }
     return o;
   }
   function toTodo(t) {
@@ -537,6 +539,14 @@ function makeCore(rawStore, env) {
       canEdit(cur, me);
       if (cur.status === '연기' || cur.status === '보류') d.status = cur.status;
       if (r.author !== undefined) d.author = pickOwner(r.author, me);
+      /* 사무실이 맡은 일정을 고침 → 담당 미정으로 되돌리고, 맡았던 사람에게 알리려고 바뀌기 전 날짜·시간을 남김 */
+      if (r.release && cur.author !== NOBODY) {
+        if (cur.status === '완료') throw err('이미 완료된 일정이라 고칠 수 없습니다');
+        d.author = NOBODY; d.backFrom = cur.author; d.backWas = cur.date + (cur.time ? ' ' + cur.time : ''); d.backAt = env.now();
+      }
+      /* 미정 일정을 스스로 맡았으면 '담당자로 지정됨' 알림은 필요 없음 */
+      if (cur.author === NOBODY && d.author === me.id && !find('notices', function (n) { return n.user === me.id && n.recordId === id && n.stage === 'assigned'; }))
+        store.add('notices', { user: me.id, recordId: id, stage: 'assigned', at: d.updated });
       if (!cur.writer) d.writer = cur.author;
       store.put('records', cur._row, d);
     } else {
@@ -865,6 +875,9 @@ function makeCore(rawStore, env) {
     var out = [];
     store.all('records').forEach(function (r) {
       if (r.deleted === 'Y' || r.status === '연기' || r.status === '보류') return;
+      /* 내가 맡았던 일정을 사무실이 고쳐서 미정으로 돌아감: 한 번 (바뀐 날짜나 원래 날짜가 아직 안 지났을 때) */
+      if (r.backFrom === me.id && r.author !== me.id && (r.date >= td || r.backWas.slice(0, 10) >= td) && !seen[r.id + '|back ' + r.backAt])
+        out.push({ record: toRecord(r), stages: ['back ' + r.backAt], diff: dayDiff(r.date, td) });
       /* 다른 사람이 나를 담당자로 지정한 일정: '지정됨' 알림 한 번 */
       if (r.category !== '일정') {
         if (r.author === me.id && r.writer && r.writer !== me.id && (r.endDate || r.date) >= td && r.status === '예정' && !seen[r.id + '|assigned'])
@@ -887,7 +900,7 @@ function makeCore(rawStore, env) {
     (b.items || []).forEach(function (it) {
       (it.stages || []).forEach(function (stg) {
         var k = clean(it.recordId) + '|' + clean(stg);
-        if (!seen[k] && /^(added|d2|d1|d0|assigned)$/.test(clean(stg))) { store.add('notices', { user: me.id, recordId: clean(it.recordId), stage: clean(stg), at: now }); seen[k] = 1; }
+        if (!seen[k] && /^(added|d2|d1|d0|assigned|back [0-9: -]+)$/.test(clean(stg))) { store.add('notices', { user: me.id, recordId: clean(it.recordId), stage: clean(stg), at: now }); seen[k] = 1; }
       });
     });
     return true;
@@ -2365,6 +2378,7 @@ function drawUnassigned(box) {
       $('.cat', row).textContent = (r.category || '영업').charAt(0);
       const memo = first(r.plan) || first(r.content) || r.title || '';
       $('.ux', row).textContent = [whoLine(r), memo].filter(Boolean).join(' · ') || '(내용 없음)';
+      if (r.backAt) $('.ux', row).append(Object.assign(h('<div class="bk"></div>'), { textContent: `🔁 ${backSame(r) ? '내용이 바뀜' : backWas(r) + '에서 바뀜'} · 맡았던 사람 ${r.backFrom}` }));
       const b = h('<button type="button" class="btn-sm take">🙋 맡기</button>');
       b.onclick = async e => {
         e.stopPropagation(); b.disabled = true;
@@ -3279,7 +3293,10 @@ async function renderAdmin() {
 /* ---------- 참석자 알림 ----------
    참석자로 들어간 사람에게: ① 처음 등록됐을 때 ② 2일 전 ③ 1일 전 ④ 시작 당일 — 단계마다 한 번씩만 뜸.
    "봤음" 기록은 서버(알림확인 시트)에 남아서 휴대폰·PC 어디서 봐도 한 번만 뜸 */
-const NT_LABEL = { assigned: '👤 담당자로 지정됨', added: '🆕 참석자로 등록됨', d2: '⏰ 2일 전', d1: '⏰ 내일', d0: '📍 오늘 시작' };
+const NT_LABEL = { assigned: '👤 담당자로 지정됨', added: '🆕 참석자로 등록됨', d2: '⏰ 2일 전', d1: '⏰ 내일', d0: '📍 오늘 시작', back: '🔁 일정이 바뀌어 담당 미정으로 돌아갔어요' };
+/* 바뀌기 전 날짜·시간: '2026-12-30 14:00' → '12/30(수) 오후 2시' */
+const backSame = r => String(r.backWas || '') === r.date + (r.time ? ' ' + r.time : '');
+const backWas = r => { const p = String(r.backWas || '').split(' '), d = p[0] ? pd(p[0]) : null; return d ? `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})${p[1] ? ' ' + tmLabel(p[1]) : ''}` : ''; };
 let _ntBusy = false, _ntDay = '';
 async function checkNotices() {
   if (!S.user || _ntBusy || document.querySelector('.ntov')) return;
@@ -3287,23 +3304,38 @@ async function checkNotices() {
   let list; try { list = await api('myAlerts', { today: td }); } catch (e) { _ntBusy = false; return; }
   _ntBusy = false;
   if (!list || !list.length) return;
-  const body = h(`<div><p style="margin:8px 0 12px">참석자로 등록된 일정 알림이 <b>${list.length}건</b> 있어요.</p><div class="ntl"></div>
-    <p class="muted" style="margin-top:12px">알림은 <b>등록됐을 때 · 2일 전 · 1일 전 · 당일</b>에 한 번씩만 떠요.</p></div>`);
+  const body = h(`<div><p style="margin:8px 0 12px">확인할 일정 알림이 <b>${list.length}건</b> 있어요.</p><div class="ntl"></div>
+    <p class="muted" style="margin-top:12px">알림은 한 번씩만 떠요.</p></div>`);
   const foot = h('<div class="mf"><span class="st"></span><button class="btn-pri">확인</button></div>');
   let acked = false;
   const ack = () => { if (acked) return; acked = true; api('ackAlerts', { items: list.map(a => ({ recordId: a.record.id, stages: a.stages })) }).catch(() => {}); };
   const m = modal({ title: '🔔 일정 알림', body, foot, onClose: () => { ack(); } });
   m.el.classList.add('ntov');
   list.forEach(a => {
-    const r = a.record, now = a.stages.includes('d0') || r.date <= td;
-    const lab = a.stages.map(x => NT_LABEL[x]).join(' · ');
+    const r = a.record, back = /^back/.test(a.stages[0]), now = a.stages.includes('d0') || r.date <= td;
+    const lab = a.stages.map(x => NT_LABEL[/^back/.test(x) ? 'back' : x]).join(' · ');
     const c = h(`<div class="ntc"><div class="ntd ${now ? 'now' : ''}"></div><div class="ntb"><div class="ntg"></div><b></b><div class="muted"></div><div class="muted nt2"></div></div><button type="button" class="btn-sm">일정 보기</button></div>`);
     $('.ntd', c).textContent = r.date > td ? (a.diff === 1 ? '내일' : 'D-' + a.diff) : r.date === td ? '오늘' : '진행 중';
     $('.ntg', c).textContent = lab;
     $('b', c).textContent = '📌 ' + (r.title || [(r.products || []).join(' '), whoLine(r)].filter(Boolean).join(' · ') || r.category || '일정');
     $('.ntb .muted', c).textContent = [fmtD(r.date) + (r.endDate && r.endDate > r.date ? ' ~ ' + fmtD(r.endDate) : r.time ? ' ' + tmLabel(r.time) : ''), r.place && '📍 ' + r.place, r.dept].filter(Boolean).join(' · ');
-    $('.nt2', c).textContent = isEv(r.category) ? `👥 ${(r.attendees || []).join(', ')} · 등록: ${r.writer || r.author}` : `✍ ${r.writer || ''} 님이 담당자로 지정 · ${first(r.plan) || first(r.content) || ''}`;
+    $('.nt2', c).textContent = isEv(r.category) ? `👥 ${(r.attendees || []).join(', ')} · 등록: ${r.writer || r.author}` : back ? `${backSame(r) ? '날짜·시간은 그대로, 내용이 바뀜' : '바뀌기 전: ' + backWas(r)}${r.author !== '미정' ? ` · 지금은 ${r.author}님이 맡음` : ' · 갈 수 있으면 다시 맡아 주세요'}` : `✍ ${r.writer || ''} 님이 담당자로 지정 · ${first(r.plan) || first(r.content) || ''}`;
     $('button', c).onclick = () => { ack(); m.close(true); S.tab = 'cal'; S.view = 'month'; S.cur = pd(r.date); S.sel = r.date; renderShell(); setTimeout(() => openRecord(r), 300); };
+    if (back && r.author === '미정') {
+      const tb = h('<button type="button" class="btn-pri btn-sm">🙋 다시 맡기</button>');
+      tb.onclick = async () => {
+        tb.disabled = true;
+        try {
+          /* 그사이 다른 사람이 맡았거나 또 바뀌었으면 덮어쓰지 않게 지금 상태를 다시 확인 */
+          const cur = (await api('listRecords', { from: r.date, to: r.date })).find(x => x.id === r.id);
+          if (!cur) throw new Error('그사이 날짜가 바뀌었거나 삭제된 일정이에요. 달력에서 확인해 주세요');
+          if (cur.author !== '미정') throw new Error(`이미 ${cur.author}님이 맡았어요`);
+          upsertLocal(await api('saveRecord', { record: Object.assign({}, cur, { author: S.user.id, done: false }) }));
+          tb.textContent = '✓ 맡았어요'; if (S.tab === 'cal') redrawCal();
+        } catch (e) { toast(e.message); }
+      };
+      $('.ntb', c).append(tb);
+    }
     $('.ntl', body).append(c);
   });
   $('.btn-pri', foot).onclick = () => m.close();
@@ -3378,7 +3410,7 @@ const GUIDE = [
       <div class="gp-todo" style="margin-top:10px"><div class="gp-th">▾ 🙋 담당 미정 <span class="muted">2건</span> ${nb(2)}</div>
       <div class="gp-ti"><b>12/9(수)</b> <span class="gp-tag">처</span> <small>경희대병원 / 비뇨의학과 / 🧑 박민순(재등록)</small> <span class="gp-btn">🙋 맡기 ${nb(3)}</span></div><div class="gp-ti"><b>12/10(목)</b> <span class="gp-tag">영</span> <small>길병원 · 카탈로그 전달</small> <span class="gp-btn">🙋 맡기</span></div></div>`,
     steps: ['일정을 쓸 때 <b>👤 담당자</b>를 골라요. 기본은 나, <b>다른 직원</b>을 고르면 그 사람 달력에 들어가고 그 사람이 들어올 때 <b>"담당자로 지정됨"</b> 알림이 한 번 떠요. 누가 할지 모르면 <b>🙋 미정</b>', '담당자가 <b>미정</b>인 일정은 달력에 회색 <b>[미]</b>로 보이고, 휴대폰은 맨 아래 · PC는 오른쪽 위 <b>🙋 담당 미정</b> 칸에 모여요', '한 줄에 <b>날짜 · 대분류 한 글자(처·영·납…) · 병원/과/환자</b>가 나와요 (병원/과/환자는 아래 줄에 잘리지 않게). 줄을 누르면 자세히, <b>🙋 맡기</b>를 누르면 바로 내 일정이 돼요. 날짜·시간은 맡은 사람이 필요하면 고치면 돼요'],
-    tip: '사무실은 <b>미정 일정 넣기</b> 화면(같은 주소 끝을 <b>office.html</b>로)에서 날짜·시간·병원·환자만 넣으면 (시간을 모르면 <b>시간 미정</b>) 여기 <b>🙋 담당 미정</b>으로 올라와요. 저장한 뒤 <b>📅 카톡 일정 등록하기</b>(PC)를 누르면 톡캘린더 창에 내용과 웰스펙 영업방이 자동으로 채워지니 <b>[저장]</b>만 누르면 돼요. 잘못 넣었거나 취소된 일정은 목록의 <b>삭제</b>로 지워요 (영업사원이 맡은 일정도 완료 전이면 가능). 이유를 고르면 <s>취소선</s>으로 계속 남고 <b>되살리기</b>로 되돌릴 수 있어요. 카톡에 등록한 일정이면 톡캘린더 창이 열리고 그 일정이 펼쳐지니 거기서 <b>[삭제]</b>를 한 번 더 누르면 돼요. 등록 기록이 없는 일정이면 <b>톡캘린더에서 찾아 지우기</b> 버튼이 나와요. 미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
+    tip: '사무실은 <b>미정 일정 넣기</b> 화면(같은 주소 끝을 <b>office.html</b>로)에서 날짜·시간·병원·환자만 넣으면 (시간을 모르면 <b>시간 미정</b>) 여기 <b>🙋 담당 미정</b>으로 올라와요. 저장한 뒤 <b>📅 카톡 일정 등록하기</b>(PC)를 누르면 톡캘린더 창에 내용과 웰스펙 영업방이 자동으로 채워지니 <b>[저장]</b>만 누르면 돼요. 잘못 넣었거나 취소된 일정은 목록의 <b>삭제</b>로 지워요 (영업사원이 맡은 일정도 완료 전이면 가능). 이유를 고르면 <s>취소선</s>으로 계속 남고 <b>되살리기</b>로 되돌릴 수 있어요. 카톡에 등록한 일정이면 톡캘린더 창이 열리고 그 일정이 펼쳐지니 거기서 <b>[삭제]</b>를 한 번 더 누르면 돼요. 등록 기록이 없는 일정이면 <b>톡캘린더에서 찾아 지우기</b> 버튼이 나와요. 사무실에서 <b>영업사원이 맡은 일정을 고치면</b> 다시 <b>🙋 담당 미정</b>으로 돌아가요. 맡았던 사람에게는 바뀌기 전·후 날짜가 알림으로 뜨고, 갈 수 있으면 <b>🙋 다시 맡기</b>를 누르면 돼요. 미정 일정은 누구나 열어서 고칠 수 있어요. 담당자가 정해진 일정은 담당자·쓴 사람·관리자만 고칠 수 있어요. 예전 할 일은 서버 업데이트 때 기한 날짜(없으면 그날)로 일정에 자동으로 옮겨져요.' },
   { k: 'hosp', t: '🏥 병원·교수', h: '병원·교수 — 정보와 링크 모아 보기',
     d: '일정을 쓰면 병원·교수·환자가 자동으로 여기에 등록돼요. 진료시간표·교수 소개 링크를 넣어 두면 일정 쓸 때 바로 열 수 있어요.',
     pic: () => `<div class="gp-card plain"><b>🏥 서울대병원</b><span class="sp"></span><span class="gp-btn">병원 정보 수정 ${nb(1)}</span><div class="gp-links"><span>🕘 진료시간표</span><span>📦 납품 정보</span><span>📖 병원 전체 히스토리</span></div>

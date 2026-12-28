@@ -63,7 +63,7 @@ header h1{font-size:19px;margin:0;flex:1}
 .btn-kk.done{background:#eef7f0;border-color:#bfe3c9;color:var(--ok)}.btn-kk.chg{background:#fdecec;border-color:#f5b5b5;color:var(--red)}
 .kh{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
 .khb{background:#fff;border-radius:16px;padding:20px 22px;max-width:520px;max-height:90vh;overflow:auto}.khb h2{margin:0 0 8px;font-size:20px}.khb li{margin:9px 0;line-height:1.5}
-.editbar{margin-top:12px;padding:8px 12px;background:#fff4d6;border-radius:10px;display:flex;align-items:center;gap:8px}
+.editbar{flex-wrap:wrap;margin-top:12px;padding:8px 12px;background:#fff4d6;border-radius:10px;display:flex;align-items:center;gap:8px}
 .editbar button{margin-left:auto}
 .it{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:15px;color:var(--txt)}
 .it:first-child{border-top:none}
@@ -290,7 +290,7 @@ function renderForm() {
   const wrap = h(`<div class="wrap">
     <p class="muted" style="margin:6px 2px 0">여기서 넣은 일정은 영업일지의 <b>🙋 담당 미정</b> 칸에 올라가요. 영업사원이 <b>🙋 맡기</b>로 가져가요.</p>
     <form class="card" id="fm" novalidate>
-      <div id="editBar" class="editbar" hidden>✏️ <b>일정 고치는 중</b> <button type="button" class="btn-sm" id="cancel">취소</button></div>
+      <div id="editBar" class="editbar" hidden>✏️ <b>일정 고치는 중</b> <button type="button" class="btn-sm" id="cancel">취소</button><div id="editNote" style="flex-basis:100%"></div></div>
       <label class="f">종류 <span class="req">필수</span></label>
       <div class="seg" id="cat"><button type="button" data-v="처방전">처방전</button><button type="button" data-v="기타">기타</button></div>
       <div class="muted" id="catHint" style="margin-top:6px"></div>
@@ -318,11 +318,11 @@ function renderForm() {
       <div class="err" id="ferr"></div>
       <button type="submit" class="btn-pri save" id="save">미정 일정으로 저장</button>
     </form>
-    <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div>
+    <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div><div id="justRel" class="editbar" hidden></div>
       <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
       <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요.</div>
       <button type="button" id="justShare" style="width:100%;margin-top:10px">📤 카톡으로 글 보내기</button></div>
-    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">고치기는 담당 미정만, 삭제는 완료 전까지</span></label><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
+    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">완료 전까지 고치고 지울 수 있어요</span></label><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
   app.append(wrap);
 
@@ -439,23 +439,31 @@ function renderForm() {
     const editing = F.edit, time = timeI.value === 'none' ? '' : timeI.value;
     btn.disabled = true; btn.textContent = '저장 중…';
     try {
-      let record;
+      let record, released = '';
       if (editing) {
         /* 고치기 직전에 다시 확인: 그사이 영업사원이 맡아 갔으면 고치지 않음 */
         const now = (await api('listRecords', { from: editing.date, to: editing.date })).find(x => x.id === editing.id);
         if (!now) throw new Error('이 일정을 찾을 수 없어요 (삭제됐을 수 있어요)');
-        if (now.author !== NOBODY) { F.edit = null; resetForm(); loadList(); throw new Error(`이미 ${now.author}님이 맡아 간 일정이라 고칠 수 없어요`); }
+        if (now.author !== editing.author) { F.edit = null; resetForm(); loadList(); throw new Error(`그사이 담당자가 ${now.author}(으)로 바뀌었어요. 목록에서 [고치기]를 다시 눌러 주세요`); }
+        if (now.status === '완료') { F.edit = null; resetForm(); loadList(); throw new Error('이미 완료된 일정이라 고칠 수 없어요'); }
         /* 담당자(author)는 보내지 않음 → 서버가 지금 담당자를 그대로 둠. 나머지 칸은 원래 값 유지 */
         record = Object.assign({}, now, { date, time, category: F.cat, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: now.status === '완료' });
         delete record.author;
         if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(n => F.rx[n] || ''); } else { record.patient = ''; record.rxType = ''; if (now.category === '처방전') record.products = []; }
+        if (now.author !== NOBODY) {
+          /* 영업사원이 맡은 일정: 바뀐 게 있을 때만 저장하고 담당 미정으로 되돌림 */
+          const key = x => [x.date, x.time || '', x.category, x.hospital, [].concat(x.patient || '').join(', '), [].concat(x.rxType || '').join(', '), String(x.content || '').trim()].join('|');
+          if (key(now) === key(record)) throw new Error('바뀐 내용이 없어요');
+          record.release = true; released = now.author;
+        }
       } else {
         record = { date, time, category: F.cat, author: NOBODY, hospital: hn, dept, content: rx ? memo : etcPack(F.pats, memo), done: false };
         if (rx) { record.patient = F.pats.slice(); record.rxType = F.pats.map(n => F.rx[n] || ''); }
       }
       const r = await api('saveRecord', { record });
       if (r && r.master) setMaster(r.master);
-      toast(editing ? '고쳤어요' : '미정 일정으로 저장했어요');
+      toast(released ? `고쳤어요. 담당 미정으로 돌렸고 ${released}님에게 알림이 가요` : editing ? '고쳤어요' : '미정 일정으로 저장했어요');
+      $('#justRel', wrap).hidden = !released; $('#justRel', wrap).textContent = released ? `🔁 담당 미정으로 돌아갔어요. ${released}님이 영업일지를 열면 알림이 떠요. 오늘·내일 일정이면 전화로도 알려 주세요.` : '';
       const shown = { date, time, category: F.cat, hospital: hn, patient: rx ? F.pats.slice() : '', rxType: rx ? F.pats.map(n => F.rx[n] || '') : '', content: rx ? memo : etcPack(F.pats, memo) };
       $('#justTx', wrap).textContent = shareText(shown);
       $('#justBox', wrap).hidden = false;
@@ -465,13 +473,16 @@ function renderForm() {
       F.edit = null; resetForm(); loadList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { err.textContent = e.message; }
-    btn.disabled = false; btn.textContent = F.edit ? '고친 내용 저장' : '미정 일정으로 저장';
+    btn.disabled = false; btn.textContent = saveTx();
   };
+  function saveTx() { return !F.edit ? '미정 일정으로 저장' : F.edit.author === NOBODY ? '고친 내용 저장' : '고치고 담당 미정으로 돌리기'; }
   /* 입력 칸 비우기 (종류는 늘 처방전으로 돌아감) */
   function resetForm() {
     if (!F.edit) F.cat = '처방전';
     dateI.value = ''; setTime(''); hospI.value = ''; memoI.value = ''; patI.value = ''; F.pats = []; F.rx = {}; F.newHospOk.clear(); err.textContent = '';
-    $('#editBar', wrap).hidden = !F.edit; btn.textContent = F.edit ? '고친 내용 저장' : '미정 일정으로 저장';
+    $('#editBar', wrap).hidden = !F.edit; btn.textContent = saveTx();
+    const own = F.edit && F.edit.author !== NOBODY ? F.edit.author : '';
+    $('#editNote', wrap).hidden = !own; $('#editNote', wrap).textContent = own ? `${own}님이 맡은 일정이에요. 고치면 담당 미정으로 돌아가고, 갈 수 있는 영업사원이 다시 맡아요.` : '';
     drawCat(); drawPatChips(); drawHospPick();
   }
   function startEdit(r) {
@@ -553,7 +564,7 @@ function renderForm() {
     if (!mine.length) { box.textContent = '아직 넣은 일정이 없어요'; return; }
     mine.forEach(r => {
       if (r.status === '삭제') { box.append(delRow(r)); return; }
-      const open = r.author === NOBODY && r.status !== '완료';
+      const open = r.status !== '완료' && (r.author === NOBODY || (S.master.ver || 0) >= 18);
       const it = h('<div class="it"><span class="badge"></span><div class="tx"><div class="l1"></div><div class="sub"></div></div><div class="bt"></div></div>'), bt = $('.bt', it);
       if (!open) it.classList.add('off');
       $('.badge', it).textContent = r.category === '처방전' ? '처' : '기';
