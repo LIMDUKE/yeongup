@@ -142,7 +142,36 @@ function shareText(r) {
   return [[`${day} ${lines[0] || '기타'}`, r.hospital, pm.pats.join(', ')].filter(Boolean).join(' · ')].concat(lines.slice(1)).join('\n');
 }
 /* ---------- 카톡 일정 등록하기: 크롬 확장 프로그램이 톡캘린더 등록 화면을 열고 채움 ([저장]은 사람이) ---------- */
-const KAKAO_ROOM = '웰스펙 영업방';   /* 초대할 단톡방 이름 (카톡에 보이는 이름과 똑같이) */
+const KAKAO_ROOM = '웰스펙 영업방';   /* 초대할 단톡방의 원래 이름 (안내에 쓰는 기본값) */
+/* 단톡방 이름은 카톡에서 사람마다 다르게 바꿀 수 있어서, PC마다 자기 카톡에 보이는 이름을 한 번 적어 둠 (이 PC에만 저장) */
+let roomMem = '';
+const myRoom = () => { try { return localStorage.getItem('yj_room') || roomMem; } catch (e) { return roomMem; } };
+function setRoom(v) { roomMem = v; try { localStorage.setItem('yj_room', v); } catch (e) {} drawRoom(); }
+function drawRoom() {
+  document.querySelectorAll('.roomln').forEach(x => {
+    x.hidden = !isPC; x.innerHTML = '';
+    x.append(Object.assign(h('<span></span>'), { textContent: myRoom() ? `💬 초대할 카톡방: ${myRoom()} ` : '💬 초대할 카톡방: 아직 안 정함 ' }));
+    const b = h('<button type="button" class="btn-sm"></button>'); b.textContent = myRoom() ? '바꾸기' : '정하기'; b.onclick = () => askRoom(); x.append(b);
+  });
+}
+/* 방 이름 적기. next: 저장한 뒤 이어서 할 일 */
+function askRoom(next) {
+  const m = h(`<div class="kh"><form class="khb"><h2>💬 내 카톡에 보이는 방 이름</h2>
+    <p>'${KAKAO_ROOM}'은 사람마다 카톡에 <b>다른 이름</b>으로 보일 수 있어요. <b>내 카톡 채팅 목록에 보이는 이름 그대로</b> 적어 주세요. 이 PC에서 한 번만 하면 돼요.</p>
+    <input type="text" id="roomIn" autocomplete="off" style="width:100%"><p class="err" style="color:var(--red);min-height:1.2em;margin:6px 0"></p>
+    <p class="muted">띄어쓰기와 기호도 똑같아야 해요. 이름 옆의 인원 수는 빼 주세요.<br>⚠ 다른 방 이름을 적으면 그 방 사람들에게 환자 이름이 가요.</p>
+    <button type="submit" class="btn-pri" style="width:100%"></button><button type="button" class="no" style="width:100%;margin-top:8px">취소</button></form></div>`);
+  const i = $('#roomIn', m); i.value = myRoom() || KAKAO_ROOM;
+  $('.btn-pri', m).textContent = next ? '저장하고 카톡 등록 계속' : '저장';
+  $('.no', m).onclick = () => m.remove();
+  $('form', m).onsubmit = e => {
+    e.preventDefault();
+    const v = i.value.replace(/\s+/g, ' ').trim();
+    if (!v) { $('.err', m).textContent = '방 이름을 적어 주세요'; return; }
+    setRoom(v); m.remove(); if (next) next(); else toast('저장했어요');
+  };
+  document.body.append(m); i.focus(); i.select();
+}
 /* 카톡 알림 시간: 여기만 고치면 됨 (톡캘린더 목록에 있는 글자와 똑같이)
    시간 있는 일정: 일정 시작 시간 / 5분 전 / 15분 전 / 30분 전 / 1시간 전 / 1일 전 / 2일 전 / 1주 전
    시간 미정(하루 종일): 당일 오전 9:00 / 당일 오후 12:00 / 1일 전 오전 9:00 / 2일 전 오전 9:00 */
@@ -162,7 +191,7 @@ window.postMessage({ yj: 'kakao-hello' }, location.origin);
 function kakaoJob(r) {
   const pm = patsMemo(r), lines = pm.memo.trim() ? pm.memo.trim().split('\n') : [], rx = r.category === '처방전';
   const title = [rx ? '처방전 회수' : lines[0] || '기타', r.hospital, (pm.rx || pm.pats).join(', ')].filter(Boolean).join(' · ');
-  const job = { id: r.id, title, date: r.date, time: r.time || '', desc: (rx ? lines : lines.slice(1)).join('\n'), room: KAKAO_ROOM, alarm: kakaoAlarm(r) };
+  const job = { id: r.id, title, date: r.date, time: r.time || '', desc: (rx ? lines : lines.slice(1)).join('\n'), room: myRoom() || KAKAO_ROOM, alarm: kakaoAlarm(r) };
   job.sig = [job.date, job.time, job.title].join('|');
   return job;
 }
@@ -170,6 +199,7 @@ function kakaoJob(r) {
 function kakaoState(r) { const v = KX.saved[r.id]; return !v || !v.sig ? '' : v.sig === kakaoJob(r).sig ? 'ok' : 'chg'; }
 function openKakao(r) {
   if (!KX.on) { showKakaoHelp(); return; }
+  if (!myRoom()) { askRoom(() => openKakao(r)); return; }
   /* 1.3보다 예전 확장은 알림이 '1시간 전'으로 고정 */
   if (!(parseFloat(KX.ver) >= 1.3)) {
     if (!confirm("설치한 프로그램이 예전 것이라 알림이 '1시간 전'으로 들어가요.\n\n[확인] 이번만 그대로 등록\n[취소] 새것으로 바꾸는 방법 보기")) { showKakaoHelp(true); return; }
@@ -338,12 +368,12 @@ function renderForm() {
     </form>
     <div class="card" id="justBox" hidden><label class="f">✅ 저장했어요</label><div class="muted" id="justTx" style="white-space:pre-line;color:var(--txt)"></div><div id="justRel" class="editbar" hidden></div>
       <button type="button" class="btn-kk" id="justKakao" style="width:100%;margin-top:12px;min-height:54px;font-size:18px">📅 카톡 일정 등록하기</button>
-      <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요. 알림은 <b>1일 전</b>에 가요 (하루도 안 남았으면 1시간 전, 시간 미정은 당일 오전 9시).</div>
+      <div class="muted" id="justKHint" style="margin-top:6px">톡캘린더 창이 열리고 내용이 자동으로 채워져요. 확인하고 <b>[저장]</b>만 눌러 주세요. 알림은 <b>1일 전</b>에 가요 (하루도 안 남았으면 1시간 전, 시간 미정은 당일 오전 9시).<br><b>초대할 채팅방</b>을 못 찾았다고 나오면 아래에서 방 이름을 바꿔 주세요.<div class="roomln" style="margin-top:6px"></div></div>
       <div id="justOld" class="leftk" style="margin:12px 0 0" hidden><b>고치기 전 일정도 카톡에 등록했었나요?</b><div class="muted" id="oldTx" style="color:var(--txt)"></div>
         <div class="muted">톡캘린더에 남아 있으면 예전 시간으로 알림이 가요. 위에서 새로 등록한 다음 지워 주세요.</div>
         <button type="button" class="btn-red" id="oldFind" style="width:100%;margin-top:8px">예전 일정 찾아 지우기</button></div>
       <button type="button" id="justShare" style="width:100%;margin-top:10px">📤 카톡으로 글 보내기</button></div>
-    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">완료 전까지 고치고 지울 수 있어요</span></label><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
+    <div class="card" id="listBox"><label class="f">내가 넣은 일정 <span class="opt">완료 전까지 고치고 지울 수 있어요</span></label><div class="roomln muted" style="margin:0 0 10px"></div><div id="left"></div><div id="list" class="muted">불러오는 중…</div></div>
   </div>`);
   app.append(wrap);
 
@@ -615,7 +645,7 @@ function renderForm() {
       box.append(it);
     });
   }
-  setTime(''); drawCat(); drawHospPick(); loadList();
+  setTime(''); drawCat(); drawHospPick(); drawRoom(); loadList();
 }
 
 /* ---------- 시작 ---------- */
