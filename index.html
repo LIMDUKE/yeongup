@@ -2990,7 +2990,9 @@ function runHist() { const box = $('#hres'); if (box) fillHist(box, S.histQ || {
 
 /* ---------- 🔍 일정 검색 (머리글 돋보기 — 서버는 그대로, 전체 기록을 받아 화면에서 찾음) ---------- */
 const _srchHay = new WeakMap();
-let _srchList = null;
+const _srchCache = {};  /* 기간별로 받아 둔 목록: 'y' = 최근 1년~앞으로 6개월, 'all' = 전체 */
+let _srchAll = false;
+const SRCH_RANGE = all => all ? ['2000-01-01', '2099-12-31'] : [ymd(addD(new Date(), -365)), ymd(addD(new Date(), 183))];
 /* 찾을 글자 묶음: 날짜(2026-12-03 · 12/3 · 12월 3일), 대분류, 담당자, 병원, 진료과, 교수, 환자, 아이템, 규격, 행사명, 장소, 참석자, 계획, 결과·메모 */
 const srchHay = r => {
   let s = _srchHay.get(r); if (s) return s;
@@ -3003,20 +3005,23 @@ function openSearch() {
   const body = h(`<div>
     <input id="sq" type="search" placeholder="병원 · 교수 · 환자 · 아이템 · 내용 · 날짜 (예: 서울대 12/3)" autocomplete="off" enterkeyhint="search" style="width:100%">
     <div style="display:flex;align-items:center;gap:10px;margin:8px 0 6px;flex-wrap:wrap"><label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="sg" style="width:auto;min-height:0">삭제·연기한 일정도 보기</label><span class="muted" id="sn" style="margin-left:auto"></span></div>
+    <div class="muted" style="font-size:13px;margin:0 0 8px">찾는 기간: <b id="sp"></b> <button type="button" class="btn-sm" id="sa" style="margin-left:6px"></button></div>
     <div id="sr"></div></div>`);
   const m = modal({ title: '🔍 일정 검색', body, wide: true });
-  const sq = $('#sq', body), sg = $('#sg', body), sn = $('#sn', body), sr = $('#sr', body);
+  const sq = $('#sq', body), sg = $('#sg', body), sn = $('#sn', body), sr = $('#sr', body), sp = $('#sp', body), sa = $('#sa', body);
   let shown = PAGE, seq = 0;
   const after = () => load();
   const draw = () => {
+    const _srchList = _srchCache[_srchAll ? 'all' : 'y'];
+    sp.textContent = _srchAll ? '전체 기간' : '최근 1년 ~ 앞으로 6개월'; sa.textContent = _srchAll ? '← 최근 1년만 찾기' : '전체 기간으로 찾기';
     if (!_srchList) { sr.innerHTML = '<div class="empty">⏳ 불러오는 중…</div>'; sn.textContent = ''; return; }
     const terms = sq.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) { sr.innerHTML = '<div class="empty">찾을 글자를 입력하세요<br><span class="muted" style="font-size:13px">여러 단어는 띄어쓰기로 — 모두 들어 있는 일정만 나와요<br>예) 서울대 흉부 · 홍길동 데모 · 12/3 · 처방전 박민순</span></div>'; sn.textContent = `전체 ${_srchList.length}건`; return; }
+    if (!terms.length) { sr.innerHTML = '<div class="empty">찾을 글자를 입력하세요<br><span class="muted" style="font-size:13px">여러 단어는 띄어쓰기로 — 모두 들어 있는 일정만 나와요<br>예) 서울대 흉부 · 홍길동 데모 · 12/3 · 처방전 박민순</span></div>'; sn.textContent = `이 기간 ${_srchList.length}건`; return; }
     const hit = _srchList.filter(r => (sg.checked || !gone(r)) && terms.every(t => srchHay(r).includes(t)))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.time || '').localeCompare(String(a.time || '')));
     sn.textContent = `${hit.length}건`;
     sr.innerHTML = '';
-    if (!hit.length) { sr.append(h('<div class="empty">검색 결과가 없습니다<br><span class="muted" style="font-size:13px">단어를 줄이거나, 삭제·연기한 일정도 보기를 체크해 보세요</span></div>')); return; }
+    if (!hit.length) { sr.append(h('<div class="empty">검색 결과가 없습니다<br><span class="muted" style="font-size:13px">단어를 줄이거나, 삭제·연기한 일정도 보기를 체크해 보세요' + (_srchAll ? '' : '<br>더 오래된 기록은 위의 [전체 기간으로 찾기]') + '</span></div>')); return; }
     hit.slice(0, shown).forEach(r => {
       const c = histItem(r, after), wl = whoLine(r);
       if (wl) { const w = h('<div class="hc" style="font-weight:700"></div>'); w.textContent = wl; $('.hd', c).after(w); }
@@ -3025,11 +3030,12 @@ function openSearch() {
     if (hit.length > shown) { const more = h(`<button type="button" class="btn-sm" style="width:100%;margin-top:8px">＋ ${Math.min(PAGE, hit.length - shown)}건 더 보기 (남은 ${hit.length - shown}건)</button>`); more.onclick = () => { shown += PAGE; draw(); }; sr.append(more); }
   };
   const load = async () => {
-    const my = ++seq;
-    try { const l = await api('history', {}); if (my !== seq) return; _srchList = l; }
-    catch (e) { if (my === seq && !_srchList) { sr.innerHTML = ''; sr.append(Object.assign(h('<div class="empty"></div>'), { textContent: '불러오지 못했어요: ' + e.message })); } return; }
+    const my = ++seq, key = _srchAll ? 'all' : 'y', [from, to] = SRCH_RANGE(_srchAll);
+    try { const l = await api('listRecords', { from, to, del: 1 }); if (my !== seq) return; _srchCache[key] = l; }
+    catch (e) { if (my === seq && !_srchCache[key]) { sr.innerHTML = ''; sr.append(Object.assign(h('<div class="empty"></div>'), { textContent: '불러오지 못했어요: ' + e.message })); } return; }
     draw();
   };
+  sa.onclick = () => { _srchAll = !_srchAll; shown = PAGE; draw(); load(); };
   sq.oninput = () => { shown = PAGE; draw(); }; sg.onchange = () => { shown = PAGE; draw(); };
   draw(); load();
   setTimeout(() => sq.focus(), 60);
@@ -3486,12 +3492,13 @@ const GUIDE = [
     steps: ['위에서 대분류·병원·진료과·교수/환자·<b>아이템</b>·작성자를 골라 <b>조회</b>. 아무것도 안 고르면 전체. 아이템을 고르면 그 아이템이 들어간 기록만 나와요', '교수 이름을 누르면 펼쳐져요. <b>📝 계획</b>과 <b>✅ 결과</b>가 같이 보여요'],
     tip: '고르지 않고 <b>글자로 바로 찾고 싶다면</b> 맨 위 <b>🔍</b> 단추를 쓰세요 (아래 "🔍 검색" 설명)' },
   { k: 'srch', t: '🔍 검색', h: '검색 — 쓴 일정을 글자로 바로 찾기',
-    d: '맨 위 🔍 단추는 어느 탭에서든 눌러요. 병원·교수·환자·아이템·내용·날짜 중 아무 글자나 쓰면, 지금까지 쓴 모든 일정에서 찾아 줘요.',
+    d: '맨 위 🔍 단추는 어느 탭에서든 눌러요. 병원·교수·환자·아이템·내용·날짜 중 아무 글자나 쓰면, 쓴 일정에서 찾아 줘요 (처음엔 최근 1년 + 앞으로 6개월, 전체 기간도 가능).',
     pic: () => `<div class="gp-pop"><div class="gp-ph">🔍 일정 검색<span class="gp-x">×</span></div>
       <div class="gp-in">서울대 데모 ${nb(1)}</div>
       <div class="gp-move"><small>☐ 삭제·연기한 일정도 보기 ${nb(2)}</small><span class="sp"></span><small>2건</small></div>
+      <div class="gp-move"><small>찾는 기간: <b>최근 1년 ~ 앞으로 6개월</b></small><span class="gp-btn">전체 기간으로 찾기</span> ${nb(4)}</div>
       <div class="gp-card plain"><div class="gp-hi"><b>25.12.03(수)</b> [임] <span class="gp-tag">영</span> <span class="gp-tag ok">완료</span><br><b>서울대병원 / 흉부외과 / 홍길동 교수</b> ${nb(3)}<br>📝 데모 일정 잡기<br>✅ 다음 주 수요일 데모 진행 예정</div></div></div>`,
-    steps: ['찾을 글자를 쓰면 <b>쓰는 즉시</b> 결과가 나와요. 띄어쓰기로 여러 단어를 쓰면 <b>모두 들어 있는</b> 일정만 나와요 (예: "서울대 데모", "12/3", "처방전 박민순")', '평소엔 지운 일정과 연기·보류된 원래 일정은 빼고 보여 줘요. 그것까지 보려면 <b>체크</b>', '결과는 <b>최근 날짜가 위</b>로 나와요(앞으로 올 일정도 포함). 일정을 누르면 <b>자세히 보기·수정</b>, 고치고 닫으면 검색 결과도 바로 바뀌어요. 40건씩 보이고 <b>[더 보기]</b>로 이어서 볼 수 있어요'],
+    steps: ['찾을 글자를 쓰면 <b>쓰는 즉시</b> 결과가 나와요. 띄어쓰기로 여러 단어를 쓰면 <b>모두 들어 있는</b> 일정만 나와요 (예: "서울대 데모", "12/3", "처방전 박민순")', '평소엔 지운 일정과 연기·보류된 원래 일정은 빼고 보여 줘요. 그것까지 보려면 <b>체크</b>', '결과는 <b>최근 날짜가 위</b>로 나와요(앞으로 올 일정도 포함). 일정을 누르면 <b>자세히 보기·수정</b>, 고치고 닫으면 검색 결과도 바로 바뀌어요. 40건씩 보이고 <b>[더 보기]</b>로 이어서 볼 수 있어요', '<b>찾는 기간</b>은 처음엔 <b>최근 1년 ~ 앞으로 6개월</b>이에요 (기록이 아무리 쌓여도 빠르게 뜨도록). 더 오래된 기록은 <b>[전체 기간으로 찾기]</b>를 누르세요 (조금 더 걸릴 수 있어요). [← 최근 1년만 찾기]로 되돌릴 수 있어요'],
     tip: '날짜는 <b>12/3</b> · <b>12월 3일</b> · <b>2026-12-03</b> 어느 모양으로 써도 찾아져요. 환자 이름도 찾아지니 화면을 다른 사람에게 보여 줄 때는 주의하세요.' },
   { k: 'key', t: '⌨️ 단축키', h: '단축키 (PC · 휴대폰)',
     d: '마우스로 일일이 누르지 않아도 돼요. 휴대폰은 뒤로가기 버튼으로 창을 닫을 수 있어요.',
